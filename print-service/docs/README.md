@@ -60,6 +60,7 @@ The receipt goes through the application logger rather than `System.out`, so it 
 | `/actuator/health` | Includes `kafka` (custom `KafkaHealthIndicator`) |
 | `/actuator/info` | Name, description, build version and time, Java, OS |
 | `/actuator/metrics/orders.printed` | Orders printed |
+| `/actuator/metrics/kafka.consumer.fetch.manager.records.lag.max` | Consumer lag: how many records the service is behind |
 
 ## Code structure
 

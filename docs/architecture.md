@@ -112,7 +112,7 @@ Spring Boot Actuator is enabled in every service. It exposes `health` (with deta
 
 - **Health:** each service has a custom `KafkaHealthIndicator` that checks the broker is reachable. Spring Boot doesn't ship one. The processing-service also reports MongoDB, which Spring Boot covers on its own.
 - **Info:** application name and description, build version and time (from `spring-boot-maven-plugin:build-info`), Java and OS.
-- **Metrics:** JVM, HTTP and Kafka client metrics out of the box, plus the business counters listed in the [README](../README.md#observability-spring-boot-actuator).
+- **Metrics:** JVM and HTTP metrics out of the box, Kafka client metrics (registered in each service's Kafka configuration, because Spring Boot only adds them to the factories it creates itself), plus the business counters listed in the [README](../README.md#observability-spring-boot-actuator).
 
 ## Design decisions
 
