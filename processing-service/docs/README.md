@@ -142,6 +142,7 @@ Indexes: `_id` (unique, which is what detects duplicates), `{ status: 1, created
 | `/actuator/info` | Name, description, build version and time, Java, OS |
 | `/actuator/metrics/orders.stored` | Orders inserted into MongoDB |
 | `/actuator/metrics/orders.duplicates` | Redelivered orders that were ignored |
+| `/actuator/metrics/kafka.consumer.fetch.manager.records.lag.max` | Consumer lag: how many records the service is behind |
 
 ## Code structure
 

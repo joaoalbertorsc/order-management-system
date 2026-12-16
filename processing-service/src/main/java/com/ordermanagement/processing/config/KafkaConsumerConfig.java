@@ -3,6 +3,7 @@ package com.ordermanagement.processing.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ordermanagement.processing.exception.InvalidOrderEventException;
 import com.ordermanagement.processing.messaging.OrderCreatedEvent;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
@@ -23,6 +24,8 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.MicrometerConsumerListener;
+import org.springframework.kafka.core.MicrometerProducerListener;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
@@ -50,16 +53,20 @@ public class KafkaConsumerConfig {
 
     @Bean
     public ConsumerFactory<String, OrderCreatedEvent> orderConsumerFactory(KafkaProperties kafkaProperties,
-                                                                           ObjectMapper objectMapper) {
+                                                                           ObjectMapper objectMapper,
+                                                                           MeterRegistry meterRegistry) {
         // Always bind to our own event class instead of trusting type headers sent by the producer
         JsonDeserializer<OrderCreatedEvent> jsonDeserializer =
                 new JsonDeserializer<>(OrderCreatedEvent.class, objectMapper, false);
 
-        return new DefaultKafkaConsumerFactory<>(
+        DefaultKafkaConsumerFactory<String, OrderCreatedEvent> factory = new DefaultKafkaConsumerFactory<>(
                 kafkaProperties.buildConsumerProperties(null),
                 new StringDeserializer(),
                 // A malformed record becomes an error the handler can skip, instead of failing every poll forever
                 new ErrorHandlingDeserializer<>(jsonDeserializer));
+        // Spring Boot only adds client metrics (consumer lag included) to the factories it creates itself
+        factory.addListener(new MicrometerConsumerListener<>(meterRegistry));
+        return factory;
     }
 
     @Bean
@@ -78,7 +85,8 @@ public class KafkaConsumerConfig {
      */
     @Bean
     public KafkaTemplate<String, Object> deadLetterKafkaTemplate(KafkaProperties kafkaProperties,
-                                                                 ObjectMapper objectMapper) {
+                                                                 ObjectMapper objectMapper,
+                                                                 MeterRegistry meterRegistry) {
         JsonSerializer<Object> jsonSerializer = new JsonSerializer<>(objectMapper);
         jsonSerializer.setAddTypeInfo(false);
         // Checked in order, so byte[] must come before the catch-all Object
@@ -86,10 +94,12 @@ public class KafkaConsumerConfig {
         valueSerializers.put(byte[].class, new ByteArraySerializer());
         valueSerializers.put(Object.class, jsonSerializer);
 
-        return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(
+        DefaultKafkaProducerFactory<String, Object> factory = new DefaultKafkaProducerFactory<>(
                 kafkaProperties.buildProducerProperties(null),
                 new StringSerializer(),
-                new DelegatingByTypeSerializer(valueSerializers, true)));
+                new DelegatingByTypeSerializer(valueSerializers, true));
+        factory.addListener(new MicrometerProducerListener<>(meterRegistry));
+        return new KafkaTemplate<>(factory);
     }
 
     @Bean
