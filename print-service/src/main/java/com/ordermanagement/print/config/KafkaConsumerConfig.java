@@ -70,6 +70,8 @@ public class KafkaConsumerConfig {
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(orderConsumerFactory);
         factory.setCommonErrorHandler(kafkaErrorHandler);
+        // Continues the trace started by the order-service; Boot's property does not reach a custom factory
+        factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }
 
@@ -93,7 +95,10 @@ public class KafkaConsumerConfig {
                 new StringSerializer(),
                 new DelegatingByTypeSerializer(valueSerializers, true));
         factory.addListener(new MicrometerProducerListener<>(meterRegistry));
-        return new KafkaTemplate<>(factory);
+        KafkaTemplate<String, Object> template = new KafkaTemplate<>(factory);
+        // A record sent to the dead letter topic stays in the trace of the order that failed
+        template.setObservationEnabled(true);
+        return template;
     }
 
     @Bean

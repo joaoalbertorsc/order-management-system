@@ -43,6 +43,13 @@ resilience4j:
         allow-health-indicator-to-fail: false
 
 management:
+  tracing:
+    sampling:
+      # Every request is traced; lower it under real traffic
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
   health:
     circuitbreakers:
       enabled: true

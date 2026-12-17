@@ -40,7 +40,10 @@ public class KafkaProducerConfig {
     @Bean
     public KafkaTemplate<String, OrderCreatedEvent> orderKafkaTemplate(
             ProducerFactory<String, OrderCreatedEvent> orderProducerFactory) {
-        return new KafkaTemplate<>(orderProducerFactory);
+        KafkaTemplate<String, OrderCreatedEvent> template = new KafkaTemplate<>(orderProducerFactory);
+        // Adds the trace headers to each record, so the consumers continue the request's trace
+        template.setObservationEnabled(true);
+        return template;
     }
 
     /** Creates the orders topic on startup if it does not exist yet. */
