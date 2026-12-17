@@ -118,5 +118,33 @@ services:
       retries: 10
       start_period: 30s
 
+  # ---------- Monitoring ----------
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: oms-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    container_name: oms-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      # Local development only: dashboards can be viewed without logging in
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/order-management.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
 volumes:
   mongo-data:
+  prometheus-data:

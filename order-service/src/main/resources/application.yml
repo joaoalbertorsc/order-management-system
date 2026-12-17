@@ -49,7 +49,12 @@ management:
   endpoints:
     web:
       exposure:
-        include: health, info, metrics
+        include: health, info, metrics, prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Buckets Prometheus needs to compute latency percentiles such as p95
+        http.server.requests: true
   endpoint:
     health:
       show-details: always

@@ -39,6 +39,7 @@ flowchart LR
 - Spring Data MongoDB
 - Spring Boot Actuator (health, info e métricas)
 - Resilience4j (circuit breaker em volta do producer Kafka)
+- Prometheus e Grafana, com um dashboard pronto
 - Apache Kafka 3.9 em modo KRaft (sem ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose para subir o ambiente completo
 - JUnit 5, Mockito, AssertJ e MockMvc nos testes
@@ -65,7 +66,8 @@ order-management-system/
 │   ├── docs/
 │   ├── Dockerfile
 │   └── src/
-├── docker-compose.yml       # Kafka, MongoDB, Kafka UI e os três serviços
+├── monitoring/              # Configuração do Prometheus, data source e dashboard do Grafana
+├── docker-compose.yml       # Kafka, MongoDB, Kafka UI, Prometheus, Grafana e os três serviços
 ├── pom.xml                  # Projeto Maven pai (agrega os três módulos)
 └── mvnw / mvnw.cmd          # Maven wrapper, não precisa ter o Maven instalado
 ```
@@ -88,6 +90,8 @@ docker compose up -d --build
 | processing-service | http://localhost:8082 |
 | print-service | http://localhost:8083 |
 | Kafka UI (navegar pelos tópicos e mensagens) | http://localhost:8090 |
+| Grafana (dashboard Order Management, sem login para visualizar) | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
 | Kafka (acesso pela sua máquina) | `localhost:9092` |
 | MongoDB (acesso pela sua máquina) | `mongodb://localhost:27017/order_management` |
 
@@ -160,6 +164,7 @@ Todos os serviços expõem estes endpoints:
 | `/actuator/health/liveness`, `/actuator/health/readiness` | Probes usadas pelos health checks do Docker |
 | `/actuator/info` | Nome da aplicação, versão e horário do build, detalhes do Java e do sistema operacional |
 | `/actuator/metrics` | Métricas da JVM, do HTTP, do cliente Kafka e métricas de negócio customizadas |
+| `/actuator/prometheus` | As mesmas métricas no formato do Prometheus, coletadas a cada 10 segundos |
 
 Métricas de negócio customizadas:
 
@@ -170,6 +175,10 @@ Métricas de negócio customizadas:
 | print-service | `orders.printed` |
 
 Exemplo: http://localhost:8082/actuator/metrics/orders.stored
+
+### Prometheus e Grafana
+
+O Docker Compose também sobe o Prometheus, que coleta as métricas dos três serviços, e o Grafana, que abre no dashboard **Order Management**. Ele mostra se cada serviço está no ar, o estado do circuit breaker do Kafka, os pedidos publicados, gravados e impressos por minuto, o lag dos consumidores, o tráfego HTTP e a latência p95, a memória heap e a CPU. Não é preciso configurar nada: o data source e o dashboard vêm da pasta [monitoring/](monitoring). Para visualizar não precisa de login; para editar, entre com o padrão do Grafana, `admin` / `admin`, só para uso local.
 
 ## Testes
 
