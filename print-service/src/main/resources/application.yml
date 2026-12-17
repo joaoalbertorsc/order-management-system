@@ -18,6 +18,13 @@ app:
     dead-letter-topic: pedidos.print-service.DLT
 
 management:
+  tracing:
+    sampling:
+      # Every request is traced; lower it under real traffic
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
   endpoints:
     web:
       exposure:
