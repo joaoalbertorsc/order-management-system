@@ -25,6 +25,12 @@ app:
     # Records this service could not handle, kept for inspection and replay
     dead-letter-topic: pedidos.processing-service.DLT
 
+springdoc:
+  # Responses are documented on each operation, not copied from every exception handler
+  override-with-generic-response: false
+  swagger-ui:
+    path: /swagger-ui.html
+
 management:
   tracing:
     sampling:
