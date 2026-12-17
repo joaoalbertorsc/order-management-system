@@ -108,11 +108,12 @@ HTTP errors use the standard [RFC 7807 Problem Details](https://www.rfc-editor.o
 
 ## Observability
 
-Spring Boot Actuator is enabled in every service. It exposes `health` (with details and liveness/readiness probes), `info` and `metrics`.
+Spring Boot Actuator is enabled in every service. It exposes `health` (with details and liveness/readiness probes), `info`, `metrics` and `prometheus`.
 
 - **Health:** each service has a custom `KafkaHealthIndicator` that checks the broker is reachable. Spring Boot doesn't ship one. The processing-service also reports MongoDB, which Spring Boot covers on its own.
 - **Info:** application name and description, build version and time (from `spring-boot-maven-plugin:build-info`), Java and OS.
-- **Metrics:** JVM and HTTP metrics out of the box, Kafka client metrics (registered in each service's Kafka configuration, because Spring Boot only adds them to the factories it creates itself), plus the business counters listed in the [README](../README.md#observability-spring-boot-actuator).
+- **Metrics:** JVM and HTTP metrics out of the box, Kafka client metrics (registered in each service's Kafka configuration, because Spring Boot only adds them to the factories it creates itself), plus the business counters listed in the [README](../README.md#observability-spring-boot-actuator). HTTP latency is recorded as a histogram, so Prometheus can compute percentiles.
+- **Dashboards:** Prometheus scrapes `/actuator/prometheus` on every service every 10 seconds, and Grafana provisions the Order Management dashboard from [monitoring/](../monitoring). The consumer lag panel counts records not fetched yet; records a consumer is still retrying show as a gap between published and stored orders instead.
 
 ## Design decisions
 

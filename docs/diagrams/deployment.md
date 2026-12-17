@@ -1,6 +1,6 @@
 # Deployment (Docker Compose)
 
-`docker compose up -d --build` starts six containers on one Docker network.
+`docker compose up -d --build` starts eight containers on one Docker network.
 
 ```mermaid
 flowchart TB
@@ -14,6 +14,8 @@ flowchart TB
             kafka[["oms-kafka<br/>kafka:29092 (internal)<br/>localhost:9092 (host)"]]
             mongo[("oms-mongodb<br/>27017<br/>volume mongo-data")]
             kafkaui["oms-kafka-ui<br/>8090 -> 8080"]
+            prometheus["oms-prometheus<br/>9090"]
+            grafana["oms-grafana<br/>3000"]
         end
     end
 
@@ -21,6 +23,7 @@ flowchart TB
     browser -- ":8082" --> processing
     browser -- ":8083 actuator" --> print
     browser -- ":8090" --> kafkaui
+    browser -- ":3000" --> grafana
     browser -. ":9092 / :27017<br/>services run from the IDE" .-> kafka
     browser -.-> mongo
 
@@ -29,6 +32,10 @@ flowchart TB
     print -- "kafka:29092" --> kafka
     processing -- "mongodb:27017" --> mongo
     kafkaui -- "kafka:29092" --> kafka
+    prometheus -. "/actuator/prometheus<br/>every 10 s" .-> order
+    prometheus -.-> processing
+    prometheus -.-> print
+    grafana -- "queries" --> prometheus
 ```
 
 ## Startup order
