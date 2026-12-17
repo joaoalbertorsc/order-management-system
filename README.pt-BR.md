@@ -40,6 +40,7 @@ flowchart LR
 - Spring Boot Actuator (health, info e métricas)
 - Resilience4j (circuit breaker em volta do producer Kafka)
 - Prometheus e Grafana, com um dashboard pronto
+- Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID
 - Apache Kafka 3.9 em modo KRaft (sem ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose para subir o ambiente completo
 - JUnit 5, Mockito, AssertJ e MockMvc nos testes
@@ -67,7 +68,7 @@ order-management-system/
 │   ├── Dockerfile
 │   └── src/
 ├── monitoring/              # Configuração do Prometheus, data source e dashboard do Grafana
-├── docker-compose.yml       # Kafka, MongoDB, Kafka UI, Prometheus, Grafana e os três serviços
+├── docker-compose.yml       # Kafka, MongoDB, Kafka UI, Prometheus, Grafana, Zipkin e os serviços
 ├── pom.xml                  # Projeto Maven pai (agrega os três módulos)
 └── mvnw / mvnw.cmd          # Maven wrapper, não precisa ter o Maven instalado
 ```
@@ -92,6 +93,7 @@ docker compose up -d --build
 | Kafka UI (navegar pelos tópicos e mensagens) | http://localhost:8090 |
 | Grafana (dashboard Order Management, sem login para visualizar) | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |
+| Zipkin (traces) | http://localhost:9411 |
 | Kafka (acesso pela sua máquina) | `localhost:9092` |
 | MongoDB (acesso pela sua máquina) | `mongodb://localhost:27017/order_management` |
 
@@ -179,6 +181,12 @@ Exemplo: http://localhost:8082/actuator/metrics/orders.stored
 ### Prometheus e Grafana
 
 O Docker Compose também sobe o Prometheus, que coleta as métricas dos três serviços, e o Grafana, que abre no dashboard **Order Management**. Ele mostra se cada serviço está no ar, o estado do circuit breaker do Kafka, os pedidos publicados, gravados e impressos por minuto, o lag dos consumidores, o tráfego HTTP e a latência p95, a memória heap e a CPU. Não é preciso configurar nada: o data source e o dashboard vêm da pasta [monitoring/](monitoring). Para visualizar não precisa de login; para editar, entre com o padrão do Grafana, `admin` / `admin`, só para uso local.
+
+### Tracing e logs
+
+Cada pedido vira um trace no Zipkin, do `POST /orders` ao envio para o Kafka e aos listeners do processing-service e do print-service. O contexto do trace viaja nos headers do registro no Kafka. Busque pelo serviço em http://localhost:9411 ou cole um trace ID tirado dos logs. Requisições ao Actuator não são rastreadas.
+
+No Docker os serviços gravam logs em JSON no padrão Elastic Common Schema, com `traceId` e `spanId` em cada linha, prontos para um coletor de logs. Rodando pela IDE, continuam no formato de texto, com o trace ID entre colchetes.
 
 ## Testes
 
