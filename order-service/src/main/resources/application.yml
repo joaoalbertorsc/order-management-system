@@ -25,6 +25,10 @@ app:
   orders:
     # Quoted so YAML does not turn it into a float and drop the trailing zero
     max-total-amount: "50000.00"
+    idempotency:
+      # A retry with the same Idempotency-Key within this window gets the original order back
+      ttl: 24h
+      max-keys: 100000
 
 resilience4j:
   circuitbreaker:

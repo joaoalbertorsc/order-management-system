@@ -3,9 +3,11 @@ package com.ordermanagement.order.api;
 import com.ordermanagement.order.domain.Customer;
 import com.ordermanagement.order.domain.Order;
 import com.ordermanagement.order.domain.OrderItem;
+import com.ordermanagement.order.exception.IdempotencyKeyReusedException;
 import com.ordermanagement.order.exception.InvalidOrderException;
 import com.ordermanagement.order.exception.OrderPublishingException;
 import com.ordermanagement.order.exception.PublishingSuspendedException;
+import com.ordermanagement.order.service.OrderCreation;
 import com.ordermanagement.order.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,8 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -119,5 +123,39 @@ class OrderControllerTest {
                 .andExpect(header().string("Retry-After", "10"))
                 .andExpect(jsonPath("$.title").value("Messaging unavailable"))
                 .andExpect(jsonPath("$.orderId").value("order-1"));
+    }
+
+    @Test
+    void replaysTheOrderForARetryWithTheSameIdempotencyKey() throws Exception {
+        Order order = Order.create(
+                new Customer("Ana Souza", "ana@example.com"),
+                List.of(new OrderItem("SKU-1", "Keyboard", 2, new BigDecimal("150.00"))),
+                Instant.parse("2026-10-21T12:00:00Z"));
+        when(orderService.createOrder(any(), anyList(), eq("key-1"))).thenReturn(new OrderCreation(order, true));
+
+        mockMvc.perform(post("/orders").header("Idempotency-Key", "key-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(order.id()));
+    }
+
+    @Test
+    void returns422WhenTheIdempotencyKeyWasUsedForAnotherOrder() throws Exception {
+        when(orderService.createOrder(any(), anyList(), eq("key-1")))
+                .thenThrow(new IdempotencyKeyReusedException("key-1"));
+
+        mockMvc.perform(post("/orders").header("Idempotency-Key", "key-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Idempotency-Key reused"));
+    }
+
+    @Test
+    void returns400ForABlankIdempotencyKey() throws Exception {
+        mockMvc.perform(post("/orders").header("Idempotency-Key", " ")
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(orderService);
     }
 }
