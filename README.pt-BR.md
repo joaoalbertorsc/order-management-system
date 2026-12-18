@@ -164,7 +164,7 @@ Todos os serviços expõem estes endpoints:
 | Endpoint | O que mostra |
 |---|---|
 | `/actuator/health` | Status geral e detalhes: conexão com o Kafka (todos os serviços), MongoDB (processing-service), espaço em disco |
-| `/actuator/health/liveness`, `/actuator/health/readiness` | Probes usadas pelos health checks do Docker |
+| `/actuator/health/liveness`, `/actuator/health/readiness` | Probes de liveness e readiness. Os health checks do Docker usam a readiness, que inclui o Kafka no order-service e o MongoDB no processing-service |
 | `/actuator/info` | Nome da aplicação, versão e horário do build, detalhes do Java e do sistema operacional |
 | `/actuator/metrics` | Métricas da JVM, do HTTP, do cliente Kafka e métricas de negócio customizadas |
 | `/actuator/prometheus` | As mesmas métricas no formato do Prometheus, coletadas a cada 10 segundos |

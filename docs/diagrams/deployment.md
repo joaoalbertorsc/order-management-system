@@ -49,7 +49,7 @@ Docker health checks control the startup order:
 
 1. `kafka` and `mongodb` start first. Kafka is healthy once its broker API answers. MongoDB is healthy once `ping` succeeds.
 2. The services start only after their dependencies are healthy (`depends_on: condition: service_healthy`).
-3. Each service is healthy once `/actuator/health/readiness` returns `UP`.
+3. Each service is healthy once `/actuator/health/readiness` returns `UP`. While Kafka is down the order-service turns `unhealthy`, and so does the processing-service while MongoDB is down, until the dependency is back.
 
 Every container has `restart: unless-stopped`: Docker starts it again if its process exits, and also when Docker itself restarts, until you run `docker compose stop` or `down`. A container that is running but unhealthy is not restarted.
 

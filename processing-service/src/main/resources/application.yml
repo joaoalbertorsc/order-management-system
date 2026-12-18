@@ -53,6 +53,11 @@ management:
       show-details: always
       probes:
         enabled: true
+      group:
+        readiness:
+          # The API only needs MongoDB; with Kafka down it can still list and update orders.
+          # Liveness stays as it is: a restart would not bring MongoDB back
+          include: readinessState, mongo
   info:
     env:
       enabled: true

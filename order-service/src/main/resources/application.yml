@@ -84,6 +84,10 @@ management:
       show-details: always
       probes:
         enabled: true
+      group:
+        readiness:
+          # Without Kafka no order can be accepted. Liveness stays as it is: a restart would not bring Kafka back
+          include: readinessState, kafka
   info:
     env:
       enabled: true
