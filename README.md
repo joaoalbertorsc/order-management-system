@@ -36,7 +36,10 @@ flowchart LR
 - Spring for Apache Kafka (producer and consumers)
 - Spring Data MongoDB
 - Spring Boot Actuator (health, info and metrics)
+- springdoc-openapi: OpenAPI 3 spec and Swagger UI for the REST APIs
 - Resilience4j (circuit breaker around the Kafka producer)
+- Prometheus and Grafana, with a ready-made dashboard
+- Micrometer Tracing with Zipkin, and JSON logs (ECS) carrying the trace ID
 - Apache Kafka 3.9 in KRaft mode (no ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose for the whole environment
 - JUnit 5, Mockito, AssertJ and MockMvc for tests
@@ -63,7 +66,8 @@ order-management-system/
 │   ├── docs/
 │   ├── Dockerfile
 │   └── src/
-├── docker-compose.yml       # Kafka, MongoDB, Kafka UI and the three services
+├── monitoring/              # Prometheus scrape config, Grafana data source and dashboard
+├── docker-compose.yml       # Kafka, MongoDB, Kafka UI, Prometheus, Grafana, Zipkin and the services
 ├── pom.xml                  # Parent Maven project (aggregates the three modules)
 └── mvnw / mvnw.cmd          # Maven wrapper, no local Maven install needed
 ```
@@ -82,10 +86,13 @@ docker compose up -d --build
 
 | What | URL |
 |---|---|
-| order-service | http://localhost:8081 |
-| processing-service | http://localhost:8082 |
+| order-service | http://localhost:8081 (Swagger UI: `/swagger-ui.html`) |
+| processing-service | http://localhost:8082 (Swagger UI: `/swagger-ui.html`) |
 | print-service | http://localhost:8083 |
 | Kafka UI (browse topics and messages) | http://localhost:8090 |
+| Grafana (Order Management dashboard, no login needed to view) | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
+| Zipkin (traces) | http://localhost:9411 |
 | Kafka (from the host) | `localhost:9092` |
 | MongoDB (from the host) | `mongodb://localhost:27017/order_management` |
 
@@ -158,6 +165,7 @@ Every service exposes these endpoints:
 | `/actuator/health/liveness`, `/actuator/health/readiness` | Probes used by the Docker health checks |
 | `/actuator/info` | Application name, build version and time, Java and OS details |
 | `/actuator/metrics` | JVM, HTTP, Kafka client and custom business metrics |
+| `/actuator/prometheus` | The same metrics in Prometheus format, scraped every 10 seconds |
 
 Custom business metrics:
 
@@ -168,6 +176,16 @@ Custom business metrics:
 | print-service | `orders.printed` |
 
 Example: http://localhost:8082/actuator/metrics/orders.stored
+
+### Prometheus and Grafana
+
+Docker Compose also starts Prometheus, which scrapes the three services, and Grafana, which opens on the **Order Management** dashboard. It shows whether each service is up, the Kafka circuit breaker, orders published, stored and printed per minute, consumer lag, HTTP traffic and p95 latency, JVM heap and CPU. Nothing has to be configured by hand: the data source and the dashboard come from [monitoring/](monitoring). Viewing needs no login; to edit, sign in with Grafana's default `admin` / `admin`, for local use only.
+
+### Tracing and logs
+
+Each order is one trace in Zipkin, from `POST /orders` through the Kafka send to the processing-service and print-service listeners. The trace context travels in the Kafka record headers. Search by service in http://localhost:9411, or paste a trace ID from the logs. Actuator requests are not traced.
+
+In Docker the services log JSON in the Elastic Common Schema, with `traceId` and `spanId` on each line, ready for a log collector. Run from the IDE, they keep the plain text format, with the trace ID in brackets.
 
 ## Tests
 

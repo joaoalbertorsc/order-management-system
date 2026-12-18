@@ -25,11 +25,29 @@ app:
     # Records this service could not handle, kept for inspection and replay
     dead-letter-topic: pedidos.processing-service.DLT
 
+springdoc:
+  # Responses are documented on each operation, not copied from every exception handler
+  override-with-generic-response: false
+  swagger-ui:
+    path: /swagger-ui.html
+
 management:
+  tracing:
+    sampling:
+      # Every request is traced; lower it under real traffic
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
   endpoints:
     web:
       exposure:
-        include: health, info, metrics
+        include: health, info, metrics, prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Buckets Prometheus needs to compute latency percentiles such as p95
+        http.server.requests: true
   endpoint:
     health:
       show-details: always
