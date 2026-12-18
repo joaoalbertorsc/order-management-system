@@ -38,6 +38,7 @@ flowchart LR
 - Spring for Apache Kafka (producer e consumers)
 - Spring Data MongoDB
 - Spring Boot Actuator (health, info e métricas)
+- springdoc-openapi: especificação OpenAPI 3 e Swagger UI das APIs REST
 - Resilience4j (circuit breaker em volta do producer Kafka)
 - Prometheus e Grafana, com um dashboard pronto
 - Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID
@@ -87,8 +88,8 @@ docker compose up -d --build
 
 | O quê | URL |
 |---|---|
-| order-service | http://localhost:8081 |
-| processing-service | http://localhost:8082 |
+| order-service | http://localhost:8081 (Swagger UI: `/swagger-ui.html`) |
+| processing-service | http://localhost:8082 (Swagger UI: `/swagger-ui.html`) |
 | print-service | http://localhost:8083 |
 | Kafka UI (navegar pelos tópicos e mensagens) | http://localhost:8090 |
 | Grafana (dashboard Order Management, sem login para visualizar) | http://localhost:3000 |
