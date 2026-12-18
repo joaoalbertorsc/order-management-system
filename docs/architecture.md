@@ -77,6 +77,7 @@ Every failure has a custom exception or a well-defined behavior:
 | Missing or invalid fields (blank name, bad email, quantity ≤ 0...) | order-service | Bean Validation (`MethodArgumentNotValidException`) | `400` with one message per field |
 | Malformed JSON body | both APIs | `HttpMessageNotReadableException` | `400` |
 | Business rule broken (same product twice, total above limit) | order-service | `InvalidOrderException` | `422` |
+| More orders per second than the service accepts (50 by default) | order-service | Resilience4j rate limiter, `TooManyOrdersException` | `429` with `Retry-After: 1`, before the body is read |
 | Kafka unreachable or not acknowledging in time | order-service | `OrderPublishingException` | `503`, metric `orders.publish.failures` |
 | Kafka failing repeatedly | order-service | Resilience4j circuit breaker, `PublishingSuspendedException` | `503` with `Retry-After` at once, without calling Kafka, until trial publishes succeed |
 | Message on the topic is not valid JSON | both consumers | `ErrorHandlingDeserializer` | Moved to the service's dead letter topic as it arrived, no retry |
@@ -122,7 +123,7 @@ Spring Boot Actuator is enabled in every service. It exposes `health` (with deta
 1. **Asynchronous, event-driven communication.** The order-service doesn't know who consumes its orders. Adding a third consumer (billing, e-mail...) needs no change to it.
 2. **`202 Accepted` on `POST /orders`.** When the response is sent, the order is safely in Kafka but may not be in MongoDB yet. 202 says exactly that.
 3. **The order-service waits for the broker's acknowledgment** (`acks=all`, idempotent producer, bounded timeouts). If Kafka can't confirm the order, the client gets a `503` instead of an order that was silently lost. The cost is one broker round trip per request.
-4. **The order id is generated once and reused everywhere.** It is the Kafka key (ordering per order), the MongoDB `_id` (duplicate deliveries are detected by the unique index) and the id the client gets back.
+4. **The order id is generated once and reused everywhere.** It is the Kafka key (ordering per order), the MongoDB `_id` (duplicate deliveries are detected by the unique index) and the id the client gets back. When the client sends an `Idempotency-Key`, the id is derived from it, so a retried request can't store a second order ([details](../order-service/docs/README.md#safe-retries-with-idempotency-key)).
 5. **Commands and queries are separated.** New orders enter through the order-service. Reading and status changes go to the processing-service, which owns the data. Neither service reaches into the other's database.
 6. **No shared library between services.** Each consumer has its own `OrderCreatedEvent` class: a *tolerant reader* that ignores unknown fields. The services stay independently deployable. The cost is a few duplicated lines, and the [event contract](#event-contract-ordercreatedevent) above is the single source of truth.
 7. **SOLID in practice:**
@@ -136,6 +137,5 @@ Spring Boot Actuator is enabled in every service. It exposes `health` (with deta
 
 - **Transactional outbox** in the order-service, if it ever stores orders itself, to save and publish atomically.
 - **Status-change events** (e.g. `OrderStatusChanged`) published by the processing-service, so other services can react to them.
-- **Distributed tracing with Zipkin** (Micrometer Tracing) to follow one order across the three services. Optional in the exercise.
 - **Service discovery with Eureka plus an API gateway**, exposing one entry point instead of two ports. Optional in the exercise.
 - **Integration tests with Testcontainers** (real Kafka and MongoDB).

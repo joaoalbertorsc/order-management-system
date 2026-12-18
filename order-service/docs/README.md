@@ -58,12 +58,37 @@ Response `202 Accepted`:
 
 Why `202` and not `201`: the order is safely in Kafka, but it is stored by another service a few milliseconds later. Use the returned `id` to read it from the processing-service (`GET :8082/orders/{id}`).
 
+### Safe retries with `Idempotency-Key`
+
+A client that gets no answer cannot tell whether its order went through. If it sends an `Idempotency-Key` header (optional, up to 255 characters, a UUID for example) and repeats the same value on every retry, the retry never stores a second order.
+
+| Request | Response |
+|---|---|
+| New key | `202`, order created, `Idempotent-Replayed: false` |
+| Same key, same order | `202` with the original order, `Idempotent-Replayed: true`, nothing published |
+| Same key, different order | `422` |
+| Key whose first attempt failed (`422`, `503`) | Processed again, so the client can retry with the same key |
+
+Two mechanisms work together:
+
+- **Memory:** each instance remembers its keys for 24 hours and answers retries itself. Simultaneous requests with the same key wait for the first one.
+- **Derived order id:** the id is computed from the key, so the same key always gives the same id. After a restart, or on another instance, a retry is published again with that id, and the processing-service ignores it as a duplicate.
+
+In that second case the memory is gone, so a different order with the same key is not rejected (the stored order stays as it was), and the print-service, which keeps no state, prints the receipt again. Since ids depend only on the key, clients must use unique values such as UUIDs.
+
+### Rate limit
+
+Each instance accepts up to 50 `POST /orders` per second, all clients together. Above that it answers `429` with `Retry-After: 1` at once, before reading the body, so a burst can't tie up the service. Every request counts, including invalid ones and retries. It is a Resilience4j rate limiter named `create-order`, applied by `OrderRateLimitInterceptor`. A limit per client would belong in an API gateway, which knows who is calling.
+
 ### Errors
 
 | Status | When | Exception |
 |---|---|---|
 | `400` | A field breaks the rules above, or the JSON is malformed. The body lists every invalid field. | `MethodArgumentNotValidException` / `HttpMessageNotReadableException` |
+| `400` | The `Idempotency-Key` is blank or longer than 255 characters | `ResponseStatusException` |
 | `422` | A business rule rejects the order | `InvalidOrderException` |
+| `422` | The `Idempotency-Key` was already used for a different order | `IdempotencyKeyReusedException` |
+| `429` + `Retry-After` | More orders per second than the [rate limit](#rate-limit) | `TooManyOrdersException` |
 | `503` | Kafka did not acknowledge the order (broker down or timeout, about 10 s at most) | `OrderPublishingException` |
 | `503` + `Retry-After` | Refused at once: most recent publishes failed, so the circuit breaker is open | `PublishingSuspendedException` |
 | `500` | Anything unexpected (details are only logged) | any other exception |
@@ -123,6 +148,9 @@ The state is shown under `circuitBreakers` in `/actuator/health` (it never turns
 | `app.kafka.orders-topic.replication-factor` | `1` | Replicas when the topic is created |
 | `app.kafka.send-timeout` | `15s` | Maximum time the request waits for Kafka |
 | `app.orders.max-total-amount` | `50000.00` | Highest accepted order total |
+| `ORDERS_RATE_LIMIT` (env) | `50` | Orders accepted per second by each instance |
+| `app.orders.idempotency.ttl` | `24h` | How long an `Idempotency-Key` is remembered |
+| `app.orders.idempotency.max-keys` | `100000` | Most keys kept in memory |
 
 ## Observability
 

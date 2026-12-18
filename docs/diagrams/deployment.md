@@ -51,6 +51,8 @@ Docker health checks control the startup order:
 2. The services start only after their dependencies are healthy (`depends_on: condition: service_healthy`).
 3. Each service is healthy once `/actuator/health/readiness` returns `UP`.
 
+Every container has `restart: unless-stopped`: Docker starts it again if its process exits, and also when Docker itself restarts, until you run `docker compose stop` or `down`. A container that is running but unhealthy is not restarted.
+
 ## Kafka listeners
 
 Kafka advertises two addresses:

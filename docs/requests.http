@@ -18,6 +18,19 @@ Content-Type: application/json
   ]
 }
 
+### 1b. Safe retry: send it twice, the second answer is the same order with Idempotent-Replayed: true
+POST {{orderService}}/orders
+Content-Type: application/json
+Idempotency-Key: 7f3c9a2e-5b1d-4e8a-9c60-2d4f8a1b3c5e
+
+{
+  "customerName": "Ana Souza",
+  "customerEmail": "ana@example.com",
+  "items": [
+    { "productId": "SKU-1", "productName": "Mechanical keyboard", "quantity": 1, "unitPrice": 150.00 }
+  ]
+}
+
 ### 2. Invalid fields -> 400 with one error per field
 POST {{orderService}}/orders
 Content-Type: application/json
