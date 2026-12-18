@@ -77,6 +77,7 @@ Every failure has a custom exception or a well-defined behavior:
 | Missing or invalid fields (blank name, bad email, quantity ≤ 0...) | order-service | Bean Validation (`MethodArgumentNotValidException`) | `400` with one message per field |
 | Malformed JSON body | both APIs | `HttpMessageNotReadableException` | `400` |
 | Business rule broken (same product twice, total above limit) | order-service | `InvalidOrderException` | `422` |
+| More orders per second than the service accepts (50 by default) | order-service | Resilience4j rate limiter, `TooManyOrdersException` | `429` with `Retry-After: 1`, before the body is read |
 | Kafka unreachable or not acknowledging in time | order-service | `OrderPublishingException` | `503`, metric `orders.publish.failures` |
 | Kafka failing repeatedly | order-service | Resilience4j circuit breaker, `PublishingSuspendedException` | `503` with `Retry-After` at once, without calling Kafka, until trial publishes succeed |
 | Message on the topic is not valid JSON | both consumers | `ErrorHandlingDeserializer` | Moved to the service's dead letter topic as it arrived, no retry |

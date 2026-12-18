@@ -39,7 +39,7 @@ flowchart LR
 - Spring Data MongoDB
 - Spring Boot Actuator (health, info e métricas)
 - springdoc-openapi: especificação OpenAPI 3 e Swagger UI das APIs REST
-- Resilience4j (circuit breaker em volta do producer Kafka)
+- Resilience4j (circuit breaker em volta do producer Kafka, rate limiter no `POST /orders`)
 - Prometheus e Grafana, com um dashboard pronto
 - Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID
 - Apache Kafka 3.9 em modo KRaft (sem ZooKeeper), MongoDB 7, Kafka UI
