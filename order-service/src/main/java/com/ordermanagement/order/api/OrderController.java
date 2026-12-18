@@ -54,6 +54,9 @@ public class OrderController {
             + "or reuses an Idempotency-Key for a different order",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "429", description = "Too many orders per second; the `Retry-After` header says when "
+            + "to try again", content = @Content(mediaType = "application/problem+json",
+            schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "503", description = "Kafka unavailable; when the circuit breaker is open, "
             + "the `Retry-After` header says when to try again", content = @Content(
             mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))

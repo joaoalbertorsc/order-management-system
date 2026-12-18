@@ -4,6 +4,7 @@ import com.ordermanagement.order.exception.IdempotencyKeyReusedException;
 import com.ordermanagement.order.exception.InvalidOrderException;
 import com.ordermanagement.order.exception.OrderPublishingException;
 import com.ordermanagement.order.exception.PublishingSuspendedException;
+import com.ordermanagement.order.exception.TooManyOrdersException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -44,6 +45,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
         problem.setTitle("Idempotency-Key reused");
         return problem;
+    }
+
+    /** Not logged: during a burst the log lines would only add load. The HTTP metrics count the 429s. */
+    @ExceptionHandler(TooManyOrdersException.class)
+    public ResponseEntity<ProblemDetail> handleTooManyOrders(TooManyOrdersException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
+                "Too many orders are arriving right now. Please try again shortly.");
+        problem.setTitle("Too many orders");
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, ex.getRetryAfter().toSeconds())))
+                .body(problem);
     }
 
     @ExceptionHandler(OrderPublishingException.class)
