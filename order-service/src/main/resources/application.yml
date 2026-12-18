@@ -31,6 +31,13 @@ app:
       max-keys: 100000
 
 resilience4j:
+  ratelimiter:
+    instances:
+      create-order:
+        # Orders accepted per second by this instance, all clients together; the rest get 429 at once
+        limit-for-period: ${ORDERS_RATE_LIMIT:50}
+        limit-refresh-period: 1s
+        timeout-duration: 0s
   circuitbreaker:
     instances:
       kafka-publisher:

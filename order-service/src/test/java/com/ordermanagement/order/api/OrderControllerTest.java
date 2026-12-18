@@ -9,9 +9,12 @@ import com.ordermanagement.order.exception.OrderPublishingException;
 import com.ordermanagement.order.exception.PublishingSuspendedException;
 import com.ordermanagement.order.service.OrderCreation;
 import com.ordermanagement.order.service.OrderService;
+import io.github.resilience4j.ratelimiter.RateLimiterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -157,5 +160,15 @@ class OrderControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(orderService);
+    }
+
+    /** Resilience4j's auto-configuration is not part of the web slice. */
+    @TestConfiguration
+    static class RateLimiting {
+
+        @Bean
+        RateLimiterRegistry rateLimiterRegistry() {
+            return RateLimiterRegistry.ofDefaults();
+        }
     }
 }
