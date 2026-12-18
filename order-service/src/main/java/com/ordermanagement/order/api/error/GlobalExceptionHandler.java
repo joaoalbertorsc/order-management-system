@@ -1,5 +1,6 @@
 package com.ordermanagement.order.api.error;
 
+import com.ordermanagement.order.exception.IdempotencyKeyReusedException;
 import com.ordermanagement.order.exception.InvalidOrderException;
 import com.ordermanagement.order.exception.OrderPublishingException;
 import com.ordermanagement.order.exception.PublishingSuspendedException;
@@ -35,6 +36,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleInvalidOrder(InvalidOrderException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
         problem.setTitle("Invalid order");
+        return problem;
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    public ProblemDetail handleIdempotencyKeyReused(IdempotencyKeyReusedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Idempotency-Key reused");
         return problem;
     }
 

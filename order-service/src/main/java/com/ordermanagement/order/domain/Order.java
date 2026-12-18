@@ -16,9 +16,13 @@ public record Order(String id, Customer customer, List<OrderItem> items, BigDeci
     }
 
     public static Order create(Customer customer, List<OrderItem> items, Instant createdAt) {
+        return create(UUID.randomUUID().toString(), customer, items, createdAt);
+    }
+
+    public static Order create(String id, Customer customer, List<OrderItem> items, Instant createdAt) {
         BigDecimal totalAmount = items.stream()
                 .map(OrderItem::subtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Order(UUID.randomUUID().toString(), customer, items, totalAmount, createdAt);
+        return new Order(id, customer, items, totalAmount, createdAt);
     }
 }
