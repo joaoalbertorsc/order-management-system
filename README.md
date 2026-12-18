@@ -102,7 +102,9 @@ Follow the receipts printed by the print-service:
 docker compose logs -f print-service
 ```
 
-Stop everything (add `-v` to also delete the MongoDB data):
+In Docker the logs are JSON, so each receipt is inside the `message` field of a log line. The [print-service docs](print-service/docs/README.md#output) show how to read it as plain text.
+
+Stop everything (add `-v` to also delete the MongoDB and Prometheus data; Kafka messages are lost either way, since Kafka has no volume):
 
 ```bash
 docker compose down
@@ -111,8 +113,10 @@ docker compose down
 ### Option 2: infrastructure in Docker, services from the IDE or Maven
 
 ```bash
-docker compose up -d kafka mongodb kafka-ui
+docker compose up -d kafka mongodb kafka-ui zipkin
 ```
+
+Prometheus is left out because it only scrapes the services that run in Docker.
 
 Then run each `*Application` class from your IDE, or one service per terminal:
 
@@ -153,7 +157,7 @@ curl http://localhost:8082/orders
 curl -X PATCH http://localhost:8082/orders/<order-id>/status -H "Content-Type: application/json" -d '{"status":"CONFIRMED"}'
 ```
 
-[docs/requests.http](docs/requests.http) has every request, including the error cases.
+[docs/requests.http](docs/requests.http) has requests for every endpoint, including the main error cases.
 
 ## Observability (Spring Boot Actuator)
 
@@ -161,8 +165,8 @@ Every service exposes these endpoints:
 
 | Endpoint | What it shows |
 |---|---|
-| `/actuator/health` | Overall status plus details: Kafka connectivity (all services), MongoDB (processing-service), disk space |
-| `/actuator/health/liveness`, `/actuator/health/readiness` | Liveness and readiness probes. Docker health checks use readiness, which includes Kafka in the order-service and MongoDB in the processing-service |
+| `/actuator/health` | Overall status plus details: Kafka connectivity (all services), MongoDB (processing-service), circuit breaker (order-service), disk space |
+| `/actuator/health/liveness`, `/actuator/health/readiness` | Liveness and readiness probes. Docker health checks use readiness, which includes Kafka in the order-service and MongoDB in the processing-service. See [Health and readiness](docs/diagrams/health-and-readiness.md) |
 | `/actuator/info` | Application name, build version and time, Java and OS details |
 | `/actuator/metrics` | JVM, HTTP, Kafka client and custom business metrics |
 | `/actuator/prometheus` | The same metrics in Prometheus format, scraped every 10 seconds |
@@ -179,7 +183,7 @@ Example: http://localhost:8082/actuator/metrics/orders.stored
 
 ### Prometheus and Grafana
 
-Docker Compose also starts Prometheus, which scrapes the three services, and Grafana, which opens on the **Order Management** dashboard. It shows whether each service is up, the Kafka circuit breaker, orders published, stored and printed per minute, consumer lag, HTTP traffic and p95 latency, JVM heap and CPU. Nothing has to be configured by hand: the data source and the dashboard come from [monitoring/](monitoring). Viewing needs no login; to edit, sign in with Grafana's default `admin` / `admin`, for local use only.
+Docker Compose also starts Prometheus, which scrapes the three services, and Grafana, which opens on the **Order Management** dashboard. It shows whether each service is up, the Kafka circuit breaker, publish failures, orders published, stored and printed per minute, consumer lag, HTTP traffic and p95 latency, JVM heap and CPU. Nothing has to be configured by hand: the data source and the dashboard come from [monitoring/](monitoring). Viewing needs no login; to edit, sign in with Grafana's default `admin` / `admin`, for local use only.
 
 ### Tracing and logs
 
@@ -193,9 +197,9 @@ In Docker the services log JSON in the Elastic Common Schema, with `traceId` and
 ./mvnw verify
 ```
 
-Unit tests cover the business rules, the Kafka publisher's error handling, the order lifecycle, idempotent storage and the receipt format. MockMvc tests cover each REST API, including its error responses. None of them needs Kafka or MongoDB running.
+Unit tests cover the business rules, idempotency keys, the Kafka publisher's error handling and circuit breaker, the consumers' retries and dead letter topics, the order lifecycle, idempotent storage and the receipt format. MockMvc tests cover each REST API, including error responses and the rate limit. None of them needs Kafka or MongoDB running.
 
-On GitHub, each service has its own workflow in [.github/workflows](.github/workflows). It runs that service's tests on every push or pull request that changes the service.
+On GitHub, each service has its own workflow in [.github/workflows](.github/workflows). It runs that service's tests on every pull request, and every push to `main` or `develop`, that changes the service's code or the parent `pom.xml`.
 
 ## Exercise checklist
 
@@ -213,5 +217,5 @@ On GitHub, each service has its own workflow in [.github/workflows](.github/work
 ## Documentation
 
 - [Architecture](docs/architecture.md): how the services talk to each other, the event contract, error handling and design decisions
-- [System diagrams](docs/diagrams/)
+- System diagrams: [overview](docs/diagrams/system-overview.md), [create order flow](docs/diagrams/create-order-flow.md), [query and status update flow](docs/diagrams/query-and-status-flow.md), [deployment](docs/diagrams/deployment.md), [health and readiness](docs/diagrams/health-and-readiness.md)
 - [order-service](order-service/docs/README.md), [processing-service](processing-service/docs/README.md), [print-service](print-service/docs/README.md)

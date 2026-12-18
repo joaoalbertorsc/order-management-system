@@ -12,6 +12,7 @@ Diagrams:
 - [Components](diagrams/components.md): classes and both entry points (Kafka and REST)
 - [Consume order sequence](diagrams/consume-order-sequence.md): storage, duplicates, invalid messages and retries
 - [Order lifecycle](diagrams/order-lifecycle.md): statuses and the allowed transitions
+- [Health and readiness](../../docs/diagrams/health-and-readiness.md) (whole system): what happens when MongoDB or Kafka goes down
 
 ## Kafka consumer
 
@@ -84,11 +85,13 @@ Moves the order to a new status, following the [lifecycle](diagrams/order-lifecy
 
 | Status | When | Exception |
 |---|---|---|
-| `400` | `status` missing, unknown status value (the response lists the accepted ones), or malformed JSON | Bean Validation / `HttpMessageNotReadableException` |
+| `400` | `status` missing from the `PATCH` body | `MethodArgumentNotValidException` |
+| `400` | Unknown status in the `PATCH` body (the response lists the accepted ones), or malformed JSON | `HttpMessageNotReadableException` |
+| `400` | Unknown `status` in the query of `GET /orders` | `MethodArgumentTypeMismatchException` |
 | `404` | No order with that id | `OrderNotFoundException` |
 | `409` | Transition not allowed. The response includes `currentStatus` and `allowedStatuses`. | `InvalidStatusTransitionException` |
 | `409` | The order was changed by another request at the same moment | `OptimisticLockingFailureException` |
-| `503` | MongoDB is down or too slow; the `Retry-After` header says when to try again | `DataAccessResourceFailureException` |
+| `503` | MongoDB is down or too slow. Answered within a few seconds, with `Retry-After: 5`. | `DataAccessResourceFailureException` |
 | `500` | Anything unexpected (details are only logged) | any other exception |
 
 Example `409`:
@@ -126,13 +129,26 @@ Example `409`:
 
 Indexes: `_id` (unique, which is what detects duplicates), `{ status: 1, createdAt: -1 }` for the filtered listing and `createdAt` for the unfiltered one.
 
+### Timeouts
+
+`MongoTimeoutConfig` limits how long an operation waits for MongoDB, so the API can answer `503` instead of hanging for the driver's default of 30 seconds. The limits are set in code and also apply when `MONGODB_URI` changes.
+
+| Limit | Value |
+|---|---|
+| Finding an available server | 3 s |
+| Opening a connection | 2 s |
+| Waiting for a response | 5 s |
+
 ## Configuration
 
 | Property | Default | Description |
 |---|---|---|
 | `KAFKA_BOOTSTRAP_SERVERS` (env) | `localhost:9092` | Kafka address |
+| `ZIPKIN_ENDPOINT` (env) | `http://localhost:9411/api/v2/spans` | Where traces are sent |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` (env) | (not set) | `ecs` switches the logs to JSON. Docker Compose sets it. |
 | `MONGODB_URI` (env) | `mongodb://localhost:27017/order_management` | MongoDB connection |
 | `app.kafka.orders-topic` | `pedidos` | Topic to consume |
+| `app.kafka.dead-letter-topic` | `pedidos.processing-service.DLT` | Where records it cannot handle go. Created on startup if missing. |
 | `spring.kafka.consumer.group-id` | `processing-service` | Consumer group |
 | `spring.kafka.consumer.auto-offset-reset` | `earliest` | A new group reads the topic from the beginning |
 
@@ -140,18 +156,23 @@ Indexes: `_id` (unique, which is what detects duplicates), `{ status: 1, created
 
 | Endpoint | Notes |
 |---|---|
-| `/actuator/health` | Includes `kafka` (custom) and `mongo` (Spring Boot) |
+| `/actuator/health` | Includes `kafka` (custom `KafkaHealthIndicator`) and `mongo` (Spring Boot) |
+| `/actuator/health/readiness` | Ready only while MongoDB is reachable. Used by the Docker health check, see [Health and readiness](../../docs/diagrams/health-and-readiness.md) |
+| `/actuator/health/liveness` | Ignores Kafka and MongoDB |
 | `/actuator/info` | Name, description, build version and time, Java, OS |
 | `/actuator/metrics/orders.stored` | Orders inserted into MongoDB |
 | `/actuator/metrics/orders.duplicates` | Redelivered orders that were ignored |
 | `/actuator/metrics/kafka.consumer.fetch.manager.records.lag.max` | Consumer lag: how many records the service is behind |
+| `/actuator/prometheus` | Every metric in Prometheus format |
 
 ## Code structure
 
 ```
 com.ordermanagement.processing
-├── api/                    OrderController, DTOs (OrderResponse, PageResponse, UpdateOrderStatusRequest), GlobalExceptionHandler
-├── config/                 Kafka consumer factory and error handler, Clock
+├── api/                    OrderController
+│   ├── dto/                OrderResponse, PageResponse, UpdateOrderStatusRequest
+│   └── error/              GlobalExceptionHandler
+├── config/                 Kafka consumer, error handler and dead letter topic, MongoDB timeouts, Clock, OpenAPI, tracing
 ├── domain/                 Order (MongoDB document, enforces the lifecycle), OrderItem, OrderStatus
 ├── exception/              OrderNotFoundException, InvalidStatusTransitionException, InvalidOrderEventException
 ├── health/                 KafkaHealthIndicator

@@ -104,7 +104,9 @@ Acompanhe os recibos exibidos pelo print-service:
 docker compose logs -f print-service
 ```
 
-Para parar tudo (adicione `-v` para apagar também os dados do MongoDB):
+No Docker os logs são em JSON, então cada recibo fica dentro do campo `message` de uma linha de log. A [documentação do print-service](print-service/docs/README.md#output) mostra como ler o recibo em texto puro.
+
+Para parar tudo (adicione `-v` para apagar também os dados do MongoDB e do Prometheus; as mensagens do Kafka se perdem de qualquer forma, já que ele não tem volume):
 
 ```bash
 docker compose down
@@ -113,8 +115,10 @@ docker compose down
 ### Opção 2: infraestrutura no Docker, serviços pela IDE ou pelo Maven
 
 ```bash
-docker compose up -d kafka mongodb kafka-ui
+docker compose up -d kafka mongodb kafka-ui zipkin
 ```
+
+O Prometheus fica de fora porque só coleta métricas dos serviços que rodam no Docker.
 
 Depois, rode cada classe `*Application` pela IDE, ou um serviço por terminal:
 
@@ -155,7 +159,7 @@ curl http://localhost:8082/orders
 curl -X PATCH http://localhost:8082/orders/<id-do-pedido>/status -H "Content-Type: application/json" -d '{"status":"CONFIRMED"}'
 ```
 
-O arquivo [docs/requests.http](docs/requests.http) tem todas as requisições, incluindo os casos de erro.
+O arquivo [docs/requests.http](docs/requests.http) tem requisições para todos os endpoints, incluindo os principais casos de erro.
 
 ## Observabilidade (Spring Boot Actuator)
 
@@ -163,8 +167,8 @@ Todos os serviços expõem estes endpoints:
 
 | Endpoint | O que mostra |
 |---|---|
-| `/actuator/health` | Status geral e detalhes: conexão com o Kafka (todos os serviços), MongoDB (processing-service), espaço em disco |
-| `/actuator/health/liveness`, `/actuator/health/readiness` | Probes de liveness e readiness. Os health checks do Docker usam a readiness, que inclui o Kafka no order-service e o MongoDB no processing-service |
+| `/actuator/health` | Status geral e detalhes: conexão com o Kafka (todos os serviços), MongoDB (processing-service), circuit breaker (order-service), espaço em disco |
+| `/actuator/health/liveness`, `/actuator/health/readiness` | Probes de liveness e readiness. Os health checks do Docker usam a readiness, que inclui o Kafka no order-service e o MongoDB no processing-service. Veja [Health and readiness](docs/diagrams/health-and-readiness.md) (em inglês) |
 | `/actuator/info` | Nome da aplicação, versão e horário do build, detalhes do Java e do sistema operacional |
 | `/actuator/metrics` | Métricas da JVM, do HTTP, do cliente Kafka e métricas de negócio customizadas |
 | `/actuator/prometheus` | As mesmas métricas no formato do Prometheus, coletadas a cada 10 segundos |
@@ -181,7 +185,7 @@ Exemplo: http://localhost:8082/actuator/metrics/orders.stored
 
 ### Prometheus e Grafana
 
-O Docker Compose também sobe o Prometheus, que coleta as métricas dos três serviços, e o Grafana, que abre no dashboard **Order Management**. Ele mostra se cada serviço está no ar, o estado do circuit breaker do Kafka, os pedidos publicados, gravados e impressos por minuto, o lag dos consumidores, o tráfego HTTP e a latência p95, a memória heap e a CPU. Não é preciso configurar nada: o data source e o dashboard vêm da pasta [monitoring/](monitoring). Para visualizar não precisa de login; para editar, entre com o padrão do Grafana, `admin` / `admin`, só para uso local.
+O Docker Compose também sobe o Prometheus, que coleta as métricas dos três serviços, e o Grafana, que abre no dashboard **Order Management**. Ele mostra se cada serviço está no ar, o estado do circuit breaker do Kafka, as falhas de publicação, os pedidos publicados, gravados e impressos por minuto, o lag dos consumidores, o tráfego HTTP e a latência p95, a memória heap e a CPU. Não é preciso configurar nada: o data source e o dashboard vêm da pasta [monitoring/](monitoring). Para visualizar não precisa de login; para editar, entre com o padrão do Grafana, `admin` / `admin`, só para uso local.
 
 ### Tracing e logs
 
@@ -195,9 +199,9 @@ No Docker os serviços gravam logs em JSON no padrão Elastic Common Schema, com
 ./mvnw verify
 ```
 
-Os testes unitários cobrem as regras de negócio, o tratamento de erros do publisher do Kafka, o ciclo de vida do pedido, o armazenamento idempotente e o formato do recibo. Os testes com MockMvc cobrem cada API REST, incluindo as respostas de erro. Nenhum deles precisa do Kafka ou do MongoDB rodando.
+Os testes unitários cobrem as regras de negócio, as chaves de idempotência, o tratamento de erros e o circuit breaker do publisher do Kafka, as novas tentativas e os dead letter topics dos consumers, o ciclo de vida do pedido, o armazenamento idempotente e o formato do recibo. Os testes com MockMvc cobrem cada API REST, incluindo as respostas de erro e o rate limit. Nenhum deles precisa do Kafka ou do MongoDB rodando.
 
-No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada push ou pull request que o altera.
+No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada pull request, e a cada push na `main` ou na `develop`, que altere o código do serviço ou o `pom.xml` pai.
 
 ## Checklist do exercício
 
@@ -215,5 +219,5 @@ No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/
 ## Documentação (em inglês)
 
 - [Arquitetura](docs/architecture.md): como os serviços se comunicam, o contrato do evento, o tratamento de erros e as decisões de design
-- [Diagramas do sistema](docs/diagrams/)
+- Diagramas do sistema: [visão geral](docs/diagrams/system-overview.md), [criação do pedido](docs/diagrams/create-order-flow.md), [consulta e atualização de status](docs/diagrams/query-and-status-flow.md), [deploy](docs/diagrams/deployment.md), [health e readiness](docs/diagrams/health-and-readiness.md)
 - [order-service](order-service/docs/README.md), [processing-service](processing-service/docs/README.md), [print-service](print-service/docs/README.md)

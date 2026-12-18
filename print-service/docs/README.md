@@ -9,15 +9,16 @@ The second consumer of the `pedidos` topic. It prints every order it receives to
 Diagrams:
 
 - [Components](diagrams/components.md)
-- [Print order sequence](diagrams/print-order-sequence.md)
+- [Print order sequence](diagrams/print-order-sequence.md): printing, retries and the dead letter topic
+- [Health and readiness](../../docs/diagrams/health-and-readiness.md) (whole system): what happens when Kafka goes down
 
 ## Output
 
-Each order shows up in the console like this (`docker compose logs -f print-service`):
+Run from the IDE or Maven, each order shows up in the console like this:
 
 ```
-2026-10-21T17:51:44.229Z  INFO 1 --- [print-service] [ntainer#0-0-C-1] c.o.p.messaging.OrderCreatedListener     : Received order 3ef482fc-d104-4710-9c34-6a8b440ac13f (partition=1, offset=0)
-2026-10-21T17:51:44.231Z  INFO 1 --- [print-service] [ntainer#0-0-C-1] c.o.print.printer.ConsoleOrderPrinter    : Processing order 3ef482fc-d104-4710-9c34-6a8b440ac13f
+2026-10-21T17:51:44.229Z  INFO 21480 --- [print-service] [ntainer#0-0-C-1] [6a1f0c2e9b7d4e3f8a5c1b0d2e4f6a78-3c5d7e9f1a2b4c6d] c.o.p.messaging.OrderCreatedListener     : Received order 3ef482fc-d104-4710-9c34-6a8b440ac13f (partition=1, offset=0)
+2026-10-21T17:51:44.231Z  INFO 21480 --- [print-service] [ntainer#0-0-C-1] [6a1f0c2e9b7d4e3f8a5c1b0d2e4f6a78-3c5d7e9f1a2b4c6d] c.o.print.printer.ConsoleOrderPrinter    : Processing order 3ef482fc-d104-4710-9c34-6a8b440ac13f
 ============================================================
   NEW ORDER RECEIVED
 ============================================================
@@ -31,7 +32,13 @@ Each order shows up in the console like this (`docker compose logs -f print-serv
 ============================================================
 ```
 
-The receipt goes through the application logger rather than `System.out`, so it carries a timestamp and the Kafka partition and offset it came from. It also ends up wherever the logs are collected.
+The text in the last brackets is the trace and span ID. The receipt goes through the application logger rather than `System.out`, so it carries a timestamp and the trace ID, and ends up wherever the logs are collected. The line before it has the Kafka partition and offset.
+
+In Docker Compose the logs are JSON, one object per line, and the receipt is in the `message` field with its line breaks escaped. To read it as plain text with [jq](https://jqlang.org/):
+
+```bash
+docker compose logs -f --no-log-prefix print-service | jq -rR 'fromjson? | .message'
+```
 
 ## How it works
 
@@ -49,7 +56,10 @@ The receipt goes through the application logger rather than `System.out`, so it 
 | Property | Default | Description |
 |---|---|---|
 | `KAFKA_BOOTSTRAP_SERVERS` (env) | `localhost:9092` | Kafka address |
+| `ZIPKIN_ENDPOINT` (env) | `http://localhost:9411/api/v2/spans` | Where traces are sent |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` (env) | (not set) | `ecs` switches the logs to JSON. Docker Compose sets it. |
 | `app.kafka.orders-topic` | `pedidos` | Topic to consume |
+| `app.kafka.dead-letter-topic` | `pedidos.print-service.DLT` | Where records it cannot print go. Created on startup if missing. |
 | `spring.kafka.consumer.group-id` | `print-service` | Consumer group |
 | `spring.kafka.consumer.auto-offset-reset` | `earliest` | A new group reads the topic from the beginning |
 
@@ -58,15 +68,18 @@ The receipt goes through the application logger rather than `System.out`, so it 
 | Endpoint | Notes |
 |---|---|
 | `/actuator/health` | Includes `kafka` (custom `KafkaHealthIndicator`) |
+| `/actuator/health/readiness` | Doesn't include Kafka, because the service has no business API. Used by the Docker health check, see [Health and readiness](../../docs/diagrams/health-and-readiness.md) |
+| `/actuator/health/liveness` | Ignores Kafka |
 | `/actuator/info` | Name, description, build version and time, Java, OS |
 | `/actuator/metrics/orders.printed` | Orders printed |
 | `/actuator/metrics/kafka.consumer.fetch.manager.records.lag.max` | Consumer lag: how many records the service is behind |
+| `/actuator/prometheus` | Every metric in Prometheus format |
 
 ## Code structure
 
 ```
 com.ordermanagement.print
-├── config/                 Kafka consumer factory and error handler
+├── config/                 Kafka consumer, error handler and dead letter topic, tracing
 ├── health/                 KafkaHealthIndicator
 ├── messaging/              OrderCreatedListener, OrderCreatedEvent
 └── printer/                OrderPrinter (interface), ConsoleOrderPrinter, OrderReceiptFormatter
