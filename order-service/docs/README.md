@@ -9,7 +9,8 @@ Entry point for new orders. It validates each order, gives it an id and publishe
 Diagrams:
 
 - [Components](diagrams/components.md): classes and how a request flows through them
-- [Create order sequence](diagrams/create-order-sequence.md): happy path and every error path
+- [Create order sequence](diagrams/create-order-sequence.md): the accepted order, every refusal, idempotency and the circuit breaker
+- [Health and readiness](../../docs/diagrams/health-and-readiness.md) (whole system): what happens when Kafka goes down
 
 ## REST API
 
@@ -32,13 +33,13 @@ Request:
 
 | Field | Rules |
 |---|---|
-| `customerName` | required, up to 120 characters |
-| `customerEmail` | required, valid e-mail |
+| `customerName` | required, up to 120 characters; spaces at either end, including Unicode spaces, are removed first |
+| `customerEmail` | required, valid e-mail, up to 254 characters |
 | `items` | 1 to 50 items |
 | `items[].productId` | required, up to 64 characters, unique within the order |
 | `items[].productName` | required, up to 120 characters |
 | `items[].quantity` | 1 to 1000 |
-| `items[].unitPrice` | at least 0.01, up to 2 decimal places |
+| `items[].unitPrice` | at least 0.01, up to 10 integer digits and 2 decimal places |
 
 Response `202 Accepted`:
 
@@ -67,14 +68,14 @@ A client that gets no answer cannot tell whether its order went through. If it s
 | New key | `202`, order created, `Idempotent-Replayed: false` |
 | Same key, same order | `202` with the original order, `Idempotent-Replayed: true`, nothing published |
 | Same key, different order | `422` |
-| Key whose first attempt failed (`422`, `503`) | Processed again, so the client can retry with the same key |
+| Key whose first attempt failed (business rule or `503`) | Processed again, so the client can retry with the same key |
 
 Two mechanisms work together:
 
 - **Memory:** each instance remembers its keys for 24 hours and answers retries itself. Simultaneous requests with the same key wait for the first one.
-- **Derived order id:** the id is computed from the key, so the same key always gives the same id. After a restart, or on another instance, a retry is published again with that id, and the processing-service ignores it as a duplicate.
+- **Derived order id:** the id is computed from the key and the order's contents, so a retry always gives the same id. After a restart, or on another instance, a retry is published again with that id, and the processing-service ignores it as a duplicate.
 
-In that second case the memory is gone, so a different order with the same key is not rejected (the stored order stays as it was), and the print-service, which keeps no state, prints the receipt again. Since ids depend only on the key, clients must use unique values such as UUIDs.
+Prices are compared with two decimals, so `10` and `10.00` are the same order. Once the memory is gone, a different order sent with the same key is not rejected: it gets its own id and is stored as a new order. A retry published again is printed again by the print-service, which keeps no state.
 
 ### Rate limit
 
@@ -134,7 +135,7 @@ Each rule is a separate `OrderValidationRule` bean. The `OrderService` runs ever
 
 ### Circuit breaker
 
-`CircuitBreakingOrderEventPublisher` wraps that publisher in a [Resilience4j](https://resilience4j.readme.io/) circuit breaker named `kafka-publisher`. When at least half of the last 10 publishes failed (after at least 5), the circuit opens: for 10 seconds new orders get a `503` with `Retry-After: 10` right away, instead of each request holding a thread for up to 10 seconds while Kafka is down. Then 3 trial publishes decide whether to close it again or wait another 10 seconds.
+`CircuitBreakingOrderEventPublisher` wraps that publisher in a [Resilience4j](https://resilience4j.readme.io/) circuit breaker named `kafka-publisher`. When at least half of the last 10 publishes failed (once 5 have been made), the circuit opens: for 10 seconds new orders get a `503` with `Retry-After: 10` right away, instead of each request holding a thread for up to 10 seconds while Kafka is down. Then 3 trial publishes decide whether to close it again or wait another 10 seconds.
 
 The state is shown under `circuitBreakers` in `/actuator/health` (it never turns the service `DOWN`) and as `resilience4j.circuitbreaker.*` metrics. The settings are under `resilience4j.circuitbreaker.instances.kafka-publisher` in `application.yml`.
 
@@ -143,10 +144,12 @@ The state is shown under `circuitBreakers` in `/actuator/health` (it never turns
 | Property | Default | Description |
 |---|---|---|
 | `KAFKA_BOOTSTRAP_SERVERS` (env) | `localhost:9092` | Kafka address |
+| `ZIPKIN_ENDPOINT` (env) | `http://localhost:9411/api/v2/spans` | Where traces are sent |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` (env) | (not set) | `ecs` switches the logs to JSON. Docker Compose sets it. |
 | `app.kafka.orders-topic.name` | `pedidos` | Topic name |
 | `app.kafka.orders-topic.partitions` | `3` | Partitions when the topic is created |
 | `app.kafka.orders-topic.replication-factor` | `1` | Replicas when the topic is created |
-| `app.kafka.send-timeout` | `15s` | Maximum time the request waits for Kafka |
+| `app.kafka.send-timeout` | `15s` | Longest wait for the acknowledgment of one order; the producer timeouts above normally end it sooner |
 | `app.orders.max-total-amount` | `50000.00` | Highest accepted order total |
 | `ORDERS_RATE_LIMIT` (env) | `50` | Orders accepted per second by each instance |
 | `app.orders.idempotency.ttl` | `24h` | How long an `Idempotency-Key` is remembered |
@@ -156,21 +159,28 @@ The state is shown under `circuitBreakers` in `/actuator/health` (it never turns
 
 | Endpoint | Notes |
 |---|---|
-| `/actuator/health` | Includes `kafka` (custom `KafkaHealthIndicator`: cluster id and node count) |
+| `/actuator/health` | Includes `kafka` (custom `KafkaHealthIndicator`: cluster id and node count) and `circuitBreakers` |
+| `/actuator/health/readiness` | Ready only while Kafka is reachable. Used by the Docker health check, see [Health and readiness](../../docs/diagrams/health-and-readiness.md) |
+| `/actuator/health/liveness` | Ignores Kafka |
 | `/actuator/info` | Name, description, build version and time, Java, OS |
 | `/actuator/metrics/orders.published` | Orders acknowledged by Kafka |
-| `/actuator/metrics/orders.publish.failures` | Orders rejected with `503` |
+| `/actuator/metrics/orders.publish.failures` | Publishes that Kafka did not acknowledge. Orders refused by the open circuit are not counted here |
+| `/actuator/metrics/resilience4j.circuitbreaker.state` | State of `kafka-publisher` |
+| `/actuator/prometheus` | Every metric in Prometheus format |
 
 ## Code structure
 
 ```
 com.ordermanagement.order
-├── api/                    OrderController, request/response DTOs, GlobalExceptionHandler
-├── config/                 Kafka producer and topic, typed properties, Clock
+├── api/                    OrderController, OrderRateLimitInterceptor
+│   ├── dto/                CreateOrderRequest, OrderItemRequest, OrderResponse
+│   └── error/              GlobalExceptionHandler
+├── config/                 Kafka producer and topic, typed properties, Clock, interceptor registration, OpenAPI, tracing
 ├── domain/                 Order, OrderItem, Customer (immutable records)
-├── exception/              InvalidOrderException, OrderPublishingException
+├── exception/              InvalidOrderException, IdempotencyKeyReusedException, TooManyOrdersException,
+│                           OrderPublishingException, PublishingSuspendedException
 ├── health/                 KafkaHealthIndicator
-├── messaging/              OrderEventPublisher (port), KafkaOrderEventPublisher, OrderCreatedEvent
-├── service/                OrderService (use case: create order)
+├── messaging/              OrderEventPublisher (port), CircuitBreakingOrderEventPublisher, KafkaOrderEventPublisher, OrderCreatedEvent
+├── service/                OrderService (use case: create order, idempotency keys), OrderCreation
 └── validation/             OrderValidationRule and its implementations
 ```

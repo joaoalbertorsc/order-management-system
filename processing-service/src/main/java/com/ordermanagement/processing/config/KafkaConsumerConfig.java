@@ -101,7 +101,14 @@ public class KafkaConsumerConfig {
                 new StringSerializer(),
                 new DelegatingByTypeSerializer(valueSerializers, true));
         factory.addListener(new MicrometerProducerListener<>(meterRegistry));
-        KafkaTemplate<String, Object> template = new KafkaTemplate<>(factory);
+        KafkaTemplate<String, Object> template = new KafkaTemplate<>(factory) {
+
+            /** Only used to name Kafka in the traces; not worth the broker call the default makes. */
+            @Override
+            protected String clusterId() {
+                return null;
+            }
+        };
         // A record sent to the dead letter topic stays in the trace of the order that failed
         template.setObservationEnabled(true);
         return template;

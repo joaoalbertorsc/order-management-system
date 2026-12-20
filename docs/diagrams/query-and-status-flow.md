@@ -2,6 +2,8 @@
 
 Once stored, orders are read and moved through their lifecycle on the processing-service.
 
+## Reading orders
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -21,18 +23,33 @@ sequenceDiagram
     else not found
         PS-->>Client: 404 Not Found
     end
+```
 
-    Client->>PS: PATCH /orders/{id}/status {"status": "CONFIRMED"}
+## Changing the status
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant PS as processing-service
+    participant DB as MongoDB
+
+    Client->>PS: PATCH /orders/{id}/status with status CONFIRMED
     PS->>DB: findById
-    PS->>PS: order.changeStatus(CONFIRMED) checks the lifecycle
-    alt transition allowed
+    alt not found
+        PS-->>Client: 404 Not Found
+    else transition not allowed by the lifecycle
+        PS-->>Client: 409 Conflict + currentStatus, allowedStatuses
+    else transition allowed
         PS->>DB: save (optimistic lock on version)
-        PS-->>Client: 200 OK + updated order
-    else transition not allowed
-        PS-->>Client: 409 Conflict + allowedStatuses
-    else updated concurrently by another request
-        PS-->>Client: 409 Conflict, reload and retry
+        alt saved
+            PS-->>Client: 200 OK + updated order
+        else changed meanwhile by another request
+            PS-->>Client: 409 Conflict, reload and retry
+        end
     end
 ```
+
+A missing or unknown status is refused with `400` before MongoDB is called. If MongoDB is down, every request above answers `503` with `Retry-After: 5` within a few seconds (see [Health and readiness](health-and-readiness.md#mongodb-goes-down-and-returns)).
 
 The allowed transitions are in the [order lifecycle diagram](../../processing-service/docs/diagrams/order-lifecycle.md).

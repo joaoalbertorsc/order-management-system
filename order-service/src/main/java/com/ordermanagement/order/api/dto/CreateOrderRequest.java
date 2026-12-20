@@ -16,8 +16,14 @@ public record CreateOrderRequest(
         @NotBlank @Email @Size(max = 254) String customerEmail,
         @NotEmpty @Size(max = 50) List<@Valid @NotNull OrderItemRequest> items) {
 
+    /** Strips before validation: @NotBlank does not see Unicode spaces as blank. */
+    public CreateOrderRequest {
+        customerName = customerName == null ? null : customerName.strip();
+        customerEmail = customerEmail == null ? null : customerEmail.strip();
+    }
+
     public Customer toCustomer() {
-        return new Customer(customerName.strip(), customerEmail.strip());
+        return new Customer(customerName, customerEmail);
     }
 
     public List<OrderItem> toItems() {

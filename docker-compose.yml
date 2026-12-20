@@ -24,6 +24,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # If a consumer starts first, Kafka creates 'pedidos' itself; this gives it the size the order-service asks for
+      KAFKA_NUM_PARTITIONS: 3
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
@@ -72,7 +74,7 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
-      # JSON logs (Elastic Common Schema) with trace_id and span_id on every line
+      # JSON logs (Elastic Common Schema) with traceId and spanId on every line
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     depends_on:
       kafka:
@@ -81,8 +83,8 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness || exit 1"]
       interval: 15s
       timeout: 5s
-      retries: 10
-      start_period: 30s
+      retries: 3
+      start_period: 60s
 
   processing-service:
     build:
@@ -96,7 +98,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       MONGODB_URI: mongodb://mongodb:27017/order_management
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
-      # JSON logs (Elastic Common Schema) with trace_id and span_id on every line
+      # JSON logs (Elastic Common Schema) with traceId and spanId on every line
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     depends_on:
       kafka:
@@ -107,8 +109,8 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness || exit 1"]
       interval: 15s
       timeout: 5s
-      retries: 10
-      start_period: 30s
+      retries: 3
+      start_period: 60s
 
   print-service:
     build:
@@ -121,8 +123,7 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
-      # JSON logs (Elastic Common Schema) with trace_id and span_id on every line
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      # Plain text logs, unlike the other services: JSON would squeeze each receipt into one line
     depends_on:
       kafka:
         condition: service_healthy

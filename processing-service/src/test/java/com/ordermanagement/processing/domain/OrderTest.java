@@ -27,7 +27,13 @@ class OrderTest {
             "SHIPPED, CANCELLED, false",
             "DELIVERED, CREATED, false",
             "CANCELLED, CONFIRMED, false",
-            "CREATED, CREATED, false"
+            "CREATED, CREATED, false",
+            "CREATED, DELIVERED, false",
+            "CONFIRMED, CREATED, false",
+            "CONFIRMED, DELIVERED, false",
+            "SHIPPED, CONFIRMED, false",
+            "DELIVERED, CANCELLED, false",
+            "CANCELLED, CREATED, false"
     })
     void followsTheOrderLifecycle(OrderStatus from, OrderStatus to, boolean allowed) {
         assertThat(from.canTransitionTo(to)).isEqualTo(allowed);

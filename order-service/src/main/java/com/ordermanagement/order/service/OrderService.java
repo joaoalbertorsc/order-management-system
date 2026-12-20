@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.StringJoiner;
 import java.util.UUID;
 
 @Service
@@ -49,8 +50,9 @@ public class OrderService {
      * Same as {@link #createOrder(Customer, List)}, but a retry with the same key returns the order created the
      * first time instead of creating another one.
      * <p>
-     * The order id is derived from the key, so even a retry this service no longer remembers (after a restart, or
-     * on another instance) publishes the same id, and the consumers store it only once.
+     * The order id is derived from the key and the order itself, so even a retry this service no longer remembers
+     * (after a restart, or on another instance) publishes the same id, and the order is stored only once. A
+     * different order sent with a forgotten key gets its own id instead of being taken for a duplicate.
      *
      * @throws IdempotencyKeyReusedException if the key was already used for a different order
      */
@@ -61,7 +63,7 @@ public class OrderService {
         // nothing, so the client can retry with the same key.
         KeyedOrder keyed = ordersByIdempotencyKey.get(idempotencyKey, key -> {
             created[0] = true;
-            return new KeyedOrder(request, createAndPublish(orderIdFor(key), customer, items));
+            return new KeyedOrder(request, createAndPublish(orderIdFor(key, request), customer, items));
         });
         if (!keyed.request().equals(request)) {
             throw new IdempotencyKeyReusedException(idempotencyKey);
@@ -78,8 +80,17 @@ public class OrderService {
         return order;
     }
 
-    private static String orderIdFor(String idempotencyKey) {
-        return UUID.nameUUIDFromBytes(("order:" + idempotencyKey).getBytes(StandardCharsets.UTF_8)).toString();
+    private static String orderIdFor(String idempotencyKey, KeyedRequest request) {
+        StringJoiner source = new StringJoiner("\u0000")
+                .add(idempotencyKey)
+                .add(request.customer().name())
+                .add(request.customer().email());
+        request.items().forEach(item -> source
+                .add(item.productId())
+                .add(item.productName())
+                .add(String.valueOf(item.quantity()))
+                .add(item.unitPrice().toPlainString()));
+        return UUID.nameUUIDFromBytes(source.toString().getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     private record KeyedRequest(Customer customer, List<OrderItem> items) {

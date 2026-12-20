@@ -1,0 +1,45 @@
+# Checks the Docker Compose file, the monitoring config and the service images.
+name: docker
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'docker-compose.yml'
+      - '**/Dockerfile'
+      - '.dockerignore'
+      - 'monitoring/**'
+      - '**/pom.xml'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    paths:
+      - 'docker-compose.yml'
+      - '**/Dockerfile'
+      - '.dockerignore'
+      - 'monitoring/**'
+      - '**/pom.xml'
+      - '.github/workflows/docker.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate docker-compose.yml
+        run: docker compose config --quiet
+
+      - name: Validate the Prometheus config
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/monitoring:/monitoring:ro" prom/prometheus:v3.5.0 \
+            check config /monitoring/prometheus.yml
+
+      - name: Validate the Grafana dashboards
+        run: for file in monitoring/grafana/dashboards/*.json; do jq empty "$file"; done
+
+      - name: Build the service images
+        run: docker compose build
