@@ -66,7 +66,7 @@ sequenceDiagram
     C->>S: createOrder(customer, items, key)
     S->>M: get(key)
     alt key not in memory
-        S->>S: Order.create (id derived from the key)
+        S->>S: Order.create (id derived from the key and the order)
         S->>V: validate and publish
         V-->>S: ok
         S->>M: store the request and the order

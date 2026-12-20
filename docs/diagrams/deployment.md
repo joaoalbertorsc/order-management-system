@@ -84,7 +84,7 @@ Docker Compose sets these variables. The defaults suit a service running on the 
 | `KAFKA_BOOTSTRAP_SERVERS` | all services | `localhost:9092` | `kafka:29092` |
 | `MONGODB_URI` | processing-service | `mongodb://localhost:27017/order_management` | `mongodb://mongodb:27017/order_management` |
 | `ZIPKIN_ENDPOINT` | all services | `http://localhost:9411/api/v2/spans` | `http://zipkin:9411/api/v2/spans` |
-| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | all services | not set (plain text) | `ecs` (JSON) |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | order-service, processing-service | not set (plain text) | `ecs` (JSON) |
 
 ## Images
 

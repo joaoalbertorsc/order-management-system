@@ -39,17 +39,18 @@ flowchart LR
 - springdoc-openapi: OpenAPI 3 spec and Swagger UI for the REST APIs
 - Resilience4j (circuit breaker around the Kafka producer, rate limiter on `POST /orders`)
 - Prometheus and Grafana, with a ready-made dashboard
-- Micrometer Tracing with Zipkin, and JSON logs (ECS) carrying the trace ID
+- Micrometer Tracing with Zipkin, and JSON logs (ECS) carrying the trace ID in the order-service and processing-service
 - Apache Kafka 3.9 in KRaft mode (no ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose for the whole environment
-- JUnit 5, Mockito, AssertJ and MockMvc for tests
+- JUnit 5, Mockito, AssertJ, MockMvc and Testcontainers (real Kafka and MongoDB) for tests, JaCoCo for coverage
 - GitHub Actions, with one CI workflow per service
 
 ## Project structure
 
 ```
 order-management-system/
-├── .github/workflows/       # CI: one GitHub Actions workflow per service
+├── .github/workflows/       # CI: one GitHub Actions workflow per service, plus one for Docker
+├── contracts/               # Sample OrderCreatedEvent every service is tested against
 ├── docs/                    # System-wide documentation and diagrams
 │   ├── architecture.md
 │   ├── requests.http        # Ready-to-run HTTP requests (IntelliJ / VS Code REST Client)
@@ -101,8 +102,6 @@ Follow the receipts printed by the print-service:
 ```bash
 docker compose logs -f print-service
 ```
-
-In Docker the logs are JSON, so each receipt is inside the `message` field of a log line. The [print-service docs](print-service/docs/README.md#output) show how to read it as plain text.
 
 Stop everything (add `-v` to also delete the MongoDB and Prometheus data; Kafka messages are lost either way, since Kafka has no volume):
 
@@ -189,7 +188,7 @@ Docker Compose also starts Prometheus, which scrapes the three services, and Gra
 
 Each order is one trace in Zipkin, from `POST /orders` through the Kafka send to the processing-service and print-service listeners. The trace context travels in the Kafka record headers. Search by service in http://localhost:9411, or paste a trace ID from the logs. Actuator requests are not traced.
 
-In Docker the services log JSON in the Elastic Common Schema, with `traceId` and `spanId` on each line, ready for a log collector. Run from the IDE, they keep the plain text format, with the trace ID in brackets.
+In Docker the order-service and processing-service log JSON in the Elastic Common Schema, with `traceId` and `spanId` on each line, ready for a log collector. The print-service keeps plain text, so its receipts stay readable, and so do all services run from the IDE; there the trace ID is in brackets.
 
 ## Tests
 
@@ -197,9 +196,14 @@ In Docker the services log JSON in the Elastic Common Schema, with `traceId` and
 ./mvnw verify
 ```
 
-Unit tests cover the business rules, idempotency keys, the Kafka publisher's error handling and circuit breaker, the consumers' retries and dead letter topics, the order lifecycle, idempotent storage and the receipt format. MockMvc tests cover each REST API, including error responses and the rate limit. None of them needs Kafka or MongoDB running.
+- **Unit tests** cover the business rules, idempotency keys (including simultaneous requests), the Kafka publisher's error handling and circuit breaker, the consumers' retries and dead letter topics, the order lifecycle and the receipt format.
+- **MockMvc tests** cover each REST API, including error responses and the rate limit.
+- **Integration tests** start each service against a real Kafka, and MongoDB for the processing-service, with [Testcontainers](https://testcontainers.com/): an order and its retry reach the topic once; orders are stored once and updated; bad records go to the dead letter topic; receipts are printed. Another test starts the order-service without Kafka and checks it answers `503` within seconds, opens the circuit and reports not ready. They need Docker and are skipped without it.
+- **Contract tests** check that the producer writes, and both consumers read, the same sample event in [contracts/](contracts).
 
-On GitHub, each service has its own workflow in [.github/workflows](.github/workflows). It runs that service's tests on every pull request, and every push to `main` or `develop`, that changes the service's code or the parent `pom.xml`.
+`verify` also writes a coverage report to each service's `target/site/jacoco/index.html`. Coverage is about 95% of lines and 90% of branches.
+
+On GitHub, each service has its own workflow in [.github/workflows](.github/workflows). It runs that service's tests on every pull request, and every push to `main` or `develop`, that changes the service's code, the parent `pom.xml` or the contracts. It fails below 85% of lines or 70% of branches covered, and shows the coverage in the run summary. A `docker` workflow validates the Compose file and the monitoring config and builds the images.
 
 ## Exercise checklist
 

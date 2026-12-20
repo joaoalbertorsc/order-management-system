@@ -41,17 +41,18 @@ flowchart LR
 - springdoc-openapi: especificação OpenAPI 3 e Swagger UI das APIs REST
 - Resilience4j (circuit breaker em volta do producer Kafka, rate limiter no `POST /orders`)
 - Prometheus e Grafana, com um dashboard pronto
-- Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID
+- Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID no order-service e no processing-service
 - Apache Kafka 3.9 em modo KRaft (sem ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose para subir o ambiente completo
-- JUnit 5, Mockito, AssertJ e MockMvc nos testes
+- JUnit 5, Mockito, AssertJ, MockMvc e Testcontainers (Kafka e MongoDB reais) nos testes, JaCoCo para a cobertura
 - GitHub Actions, com um workflow de CI por serviço
 
 ## Estrutura do projeto
 
 ```
 order-management-system/
-├── .github/workflows/       # CI: um workflow do GitHub Actions por serviço
+├── .github/workflows/       # CI: um workflow do GitHub Actions por serviço, mais um para o Docker
+├── contracts/               # Exemplo de OrderCreatedEvent usado nos testes de todos os serviços
 ├── docs/                    # Documentação e diagramas do sistema como um todo
 │   ├── architecture.md
 │   ├── requests.http        # Requisições HTTP prontas (IntelliJ / VS Code REST Client)
@@ -103,8 +104,6 @@ Acompanhe os recibos exibidos pelo print-service:
 ```bash
 docker compose logs -f print-service
 ```
-
-No Docker os logs são em JSON, então cada recibo fica dentro do campo `message` de uma linha de log. A [documentação do print-service](print-service/docs/README.md#output) mostra como ler o recibo em texto puro.
 
 Para parar tudo (adicione `-v` para apagar também os dados do MongoDB e do Prometheus; as mensagens do Kafka se perdem de qualquer forma, já que ele não tem volume):
 
@@ -191,7 +190,7 @@ O Docker Compose também sobe o Prometheus, que coleta as métricas dos três se
 
 Cada pedido vira um trace no Zipkin, do `POST /orders` ao envio para o Kafka e aos listeners do processing-service e do print-service. O contexto do trace viaja nos headers do registro no Kafka. Busque pelo serviço em http://localhost:9411 ou cole um trace ID tirado dos logs. Requisições ao Actuator não são rastreadas.
 
-No Docker os serviços gravam logs em JSON no padrão Elastic Common Schema, com `traceId` e `spanId` em cada linha, prontos para um coletor de logs. Rodando pela IDE, continuam no formato de texto, com o trace ID entre colchetes.
+No Docker o order-service e o processing-service gravam logs em JSON no padrão Elastic Common Schema, com `traceId` e `spanId` em cada linha, prontos para um coletor de logs. O print-service continua em texto, para os recibos ficarem legíveis, assim como todos os serviços rodando pela IDE; lá o trace ID aparece entre colchetes.
 
 ## Testes
 
@@ -199,9 +198,14 @@ No Docker os serviços gravam logs em JSON no padrão Elastic Common Schema, com
 ./mvnw verify
 ```
 
-Os testes unitários cobrem as regras de negócio, as chaves de idempotência, o tratamento de erros e o circuit breaker do publisher do Kafka, as novas tentativas e os dead letter topics dos consumers, o ciclo de vida do pedido, o armazenamento idempotente e o formato do recibo. Os testes com MockMvc cobrem cada API REST, incluindo as respostas de erro e o rate limit. Nenhum deles precisa do Kafka ou do MongoDB rodando.
+- **Testes unitários** cobrem as regras de negócio, as chaves de idempotência (inclusive requisições simultâneas), o tratamento de erros e o circuit breaker do publisher do Kafka, as novas tentativas e os dead letter topics dos consumers, o ciclo de vida do pedido e o formato do recibo.
+- **Testes com MockMvc** cobrem cada API REST, incluindo as respostas de erro e o rate limit.
+- **Testes de integração** sobem cada serviço com um Kafka de verdade, e o MongoDB no caso do processing-service, usando [Testcontainers](https://testcontainers.com/): um pedido e sua nova tentativa chegam ao tópico uma vez só; os pedidos são gravados uma vez e atualizados; registros inválidos vão para o dead letter topic; os recibos são impressos. Outro teste sobe o order-service sem o Kafka e confere que ele responde `503` em segundos, abre o circuito e se declara não pronto. Eles precisam do Docker e são pulados sem ele.
+- **Testes de contrato** conferem que o producer escreve, e os dois consumers leem, o mesmo evento de exemplo em [contracts/](contracts).
 
-No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada pull request, e a cada push na `main` ou na `develop`, que altere o código do serviço ou o `pom.xml` pai.
+O `verify` também gera um relatório de cobertura em `target/site/jacoco/index.html` de cada serviço. A cobertura é de cerca de 95% das linhas e 90% dos branches.
+
+No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada pull request, e a cada push na `main` ou na `develop`, que altere o código do serviço, o `pom.xml` pai ou os contratos. Ele falha com menos de 85% das linhas ou 70% dos branches cobertos e mostra a cobertura no resumo da execução. Um workflow `docker` valida o Compose e a configuração de monitoramento e constrói as imagens.
 
 ## Checklist do exercício
 

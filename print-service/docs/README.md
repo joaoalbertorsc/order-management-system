@@ -34,10 +34,10 @@ Run from the IDE or Maven, each order shows up in the console like this:
 
 The text in the last brackets is the trace and span ID. The receipt goes through the application logger rather than `System.out`, so it carries a timestamp and the trace ID, and ends up wherever the logs are collected. The line before it has the Kafka partition and offset.
 
-In Docker Compose the logs are JSON, one object per line, and the receipt is in the `message` field with its line breaks escaped. To read it as plain text with [jq](https://jqlang.org/):
+Docker Compose leaves this service's logs as plain text, unlike the other two services, whose logs are JSON. In JSON the receipt would become one line with escaped line breaks. To follow the receipts:
 
 ```bash
-docker compose logs -f --no-log-prefix print-service | jq -rR 'fromjson? | .message'
+docker compose logs -f print-service
 ```
 
 ## How it works
@@ -57,7 +57,7 @@ docker compose logs -f --no-log-prefix print-service | jq -rR 'fromjson? | .mess
 |---|---|---|
 | `KAFKA_BOOTSTRAP_SERVERS` (env) | `localhost:9092` | Kafka address |
 | `ZIPKIN_ENDPOINT` (env) | `http://localhost:9411/api/v2/spans` | Where traces are sent |
-| `LOGGING_STRUCTURED_FORMAT_CONSOLE` (env) | (not set) | `ecs` switches the logs to JSON. Docker Compose sets it. |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` (env) | (not set) | `ecs` switches the logs to JSON. Docker Compose leaves it unset here, so receipts stay readable. |
 | `app.kafka.orders-topic` | `pedidos` | Topic to consume |
 | `app.kafka.dead-letter-topic` | `pedidos.print-service.DLT` | Where records it cannot print go. Created on startup if missing. |
 | `spring.kafka.consumer.group-id` | `print-service` | Consumer group |

@@ -33,7 +33,7 @@ Request:
 
 | Field | Rules |
 |---|---|
-| `customerName` | required, up to 120 characters |
+| `customerName` | required, up to 120 characters; spaces at either end, including Unicode spaces, are removed first |
 | `customerEmail` | required, valid e-mail, up to 254 characters |
 | `items` | 1 to 50 items |
 | `items[].productId` | required, up to 64 characters, unique within the order |
@@ -73,9 +73,9 @@ A client that gets no answer cannot tell whether its order went through. If it s
 Two mechanisms work together:
 
 - **Memory:** each instance remembers its keys for 24 hours and answers retries itself. Simultaneous requests with the same key wait for the first one.
-- **Derived order id:** the id is computed from the key, so the same key always gives the same id. After a restart, or on another instance, a retry is published again with that id, and the processing-service ignores it as a duplicate.
+- **Derived order id:** the id is computed from the key and the order's contents, so a retry always gives the same id. After a restart, or on another instance, a retry is published again with that id, and the processing-service ignores it as a duplicate.
 
-In that second case the memory is gone, so a different order with the same key is not rejected (the stored order stays as it was), and the print-service, which keeps no state, prints the receipt again. Since ids depend only on the key, clients must use unique values such as UUIDs.
+Prices are compared with two decimals, so `10` and `10.00` are the same order. Once the memory is gone, a different order sent with the same key is not rejected: it gets its own id and is stored as a new order. A retry published again is printed again by the print-service, which keeps no state.
 
 ### Rate limit
 

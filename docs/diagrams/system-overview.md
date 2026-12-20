@@ -52,7 +52,7 @@ flowchart LR
     subgraph services["order-service, processing-service, print-service"]
         actuator["Spring Boot Actuator<br/>health, info, metrics, prometheus"]
         tracing["Micrometer Tracing"]
-        logs["Logs with traceId and spanId<br/>JSON (ECS) in Docker"]
+        logs["Logs with traceId and spanId<br/>JSON (ECS) in Docker, except print-service"]
     end
 
     prometheus["Prometheus<br/>:9090"]
