@@ -68,6 +68,7 @@ class OrderProcessingServiceTest {
 
         assertThatCode(() -> processingService.process(validEvent())).doesNotThrowAnyException();
         assertThat(meterRegistry.counter("orders.duplicates").count()).isEqualTo(1);
+        assertThat(meterRegistry.counter("orders.stored").count()).isZero();
     }
 
     @Test

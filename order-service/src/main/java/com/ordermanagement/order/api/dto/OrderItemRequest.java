@@ -17,7 +17,14 @@ public record OrderItemRequest(
         @NotNull @Positive @Max(1000) Integer quantity,
         @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal unitPrice) {
 
+    /** Strips before validation: @NotBlank does not see Unicode spaces as blank. */
+    public OrderItemRequest {
+        productId = productId == null ? null : productId.strip();
+        productName = productName == null ? null : productName.strip();
+    }
+
     public OrderItem toOrderItem() {
-        return new OrderItem(productId.strip(), productName.strip(), quantity, unitPrice);
+        // Always two decimals, so 10 and 10.00 are the same price when a retried order is compared
+        return new OrderItem(productId, productName, quantity, unitPrice.setScale(2));
     }
 }

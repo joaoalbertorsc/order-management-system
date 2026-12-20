@@ -41,17 +41,18 @@ flowchart LR
 - springdoc-openapi: especificação OpenAPI 3 e Swagger UI das APIs REST
 - Resilience4j (circuit breaker em volta do producer Kafka, rate limiter no `POST /orders`)
 - Prometheus e Grafana, com um dashboard pronto
-- Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID
+- Micrometer Tracing com Zipkin e logs em JSON (ECS) com o trace ID no order-service e no processing-service
 - Apache Kafka 3.9 em modo KRaft (sem ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose para subir o ambiente completo
-- JUnit 5, Mockito, AssertJ e MockMvc nos testes
+- JUnit 5, Mockito, AssertJ, MockMvc e Testcontainers (Kafka e MongoDB reais) nos testes, JaCoCo para a cobertura
 - GitHub Actions, com um workflow de CI por serviço
 
 ## Estrutura do projeto
 
 ```
 order-management-system/
-├── .github/workflows/       # CI: um workflow do GitHub Actions por serviço
+├── .github/workflows/       # CI: um workflow do GitHub Actions por serviço, mais um para o Docker
+├── contracts/               # Exemplo de OrderCreatedEvent usado nos testes de todos os serviços
 ├── docs/                    # Documentação e diagramas do sistema como um todo
 │   ├── architecture.md
 │   ├── requests.http        # Requisições HTTP prontas (IntelliJ / VS Code REST Client)
@@ -104,7 +105,7 @@ Acompanhe os recibos exibidos pelo print-service:
 docker compose logs -f print-service
 ```
 
-Para parar tudo (adicione `-v` para apagar também os dados do MongoDB):
+Para parar tudo (adicione `-v` para apagar também os dados do MongoDB e do Prometheus; as mensagens do Kafka se perdem de qualquer forma, já que ele não tem volume):
 
 ```bash
 docker compose down
@@ -113,8 +114,10 @@ docker compose down
 ### Opção 2: infraestrutura no Docker, serviços pela IDE ou pelo Maven
 
 ```bash
-docker compose up -d kafka mongodb kafka-ui
+docker compose up -d kafka mongodb kafka-ui zipkin
 ```
+
+O Prometheus fica de fora porque só coleta métricas dos serviços que rodam no Docker.
 
 Depois, rode cada classe `*Application` pela IDE, ou um serviço por terminal:
 
@@ -155,7 +158,7 @@ curl http://localhost:8082/orders
 curl -X PATCH http://localhost:8082/orders/<id-do-pedido>/status -H "Content-Type: application/json" -d '{"status":"CONFIRMED"}'
 ```
 
-O arquivo [docs/requests.http](docs/requests.http) tem todas as requisições, incluindo os casos de erro.
+O arquivo [docs/requests.http](docs/requests.http) tem requisições para todos os endpoints, incluindo os principais casos de erro.
 
 ## Observabilidade (Spring Boot Actuator)
 
@@ -163,8 +166,8 @@ Todos os serviços expõem estes endpoints:
 
 | Endpoint | O que mostra |
 |---|---|
-| `/actuator/health` | Status geral e detalhes: conexão com o Kafka (todos os serviços), MongoDB (processing-service), espaço em disco |
-| `/actuator/health/liveness`, `/actuator/health/readiness` | Probes de liveness e readiness. Os health checks do Docker usam a readiness, que inclui o Kafka no order-service e o MongoDB no processing-service |
+| `/actuator/health` | Status geral e detalhes: conexão com o Kafka (todos os serviços), MongoDB (processing-service), circuit breaker (order-service), espaço em disco |
+| `/actuator/health/liveness`, `/actuator/health/readiness` | Probes de liveness e readiness. Os health checks do Docker usam a readiness, que inclui o Kafka no order-service e o MongoDB no processing-service. Veja [Health and readiness](docs/diagrams/health-and-readiness.md) (em inglês) |
 | `/actuator/info` | Nome da aplicação, versão e horário do build, detalhes do Java e do sistema operacional |
 | `/actuator/metrics` | Métricas da JVM, do HTTP, do cliente Kafka e métricas de negócio customizadas |
 | `/actuator/prometheus` | As mesmas métricas no formato do Prometheus, coletadas a cada 10 segundos |
@@ -181,13 +184,13 @@ Exemplo: http://localhost:8082/actuator/metrics/orders.stored
 
 ### Prometheus e Grafana
 
-O Docker Compose também sobe o Prometheus, que coleta as métricas dos três serviços, e o Grafana, que abre no dashboard **Order Management**. Ele mostra se cada serviço está no ar, o estado do circuit breaker do Kafka, os pedidos publicados, gravados e impressos por minuto, o lag dos consumidores, o tráfego HTTP e a latência p95, a memória heap e a CPU. Não é preciso configurar nada: o data source e o dashboard vêm da pasta [monitoring/](monitoring). Para visualizar não precisa de login; para editar, entre com o padrão do Grafana, `admin` / `admin`, só para uso local.
+O Docker Compose também sobe o Prometheus, que coleta as métricas dos três serviços, e o Grafana, que abre no dashboard **Order Management**. Ele mostra se cada serviço está no ar, o estado do circuit breaker do Kafka, as falhas de publicação, os pedidos publicados, gravados e impressos por minuto, o lag dos consumidores, o tráfego HTTP e a latência p95, a memória heap e a CPU. Não é preciso configurar nada: o data source e o dashboard vêm da pasta [monitoring/](monitoring). Para visualizar não precisa de login; para editar, entre com o padrão do Grafana, `admin` / `admin`, só para uso local.
 
 ### Tracing e logs
 
 Cada pedido vira um trace no Zipkin, do `POST /orders` ao envio para o Kafka e aos listeners do processing-service e do print-service. O contexto do trace viaja nos headers do registro no Kafka. Busque pelo serviço em http://localhost:9411 ou cole um trace ID tirado dos logs. Requisições ao Actuator não são rastreadas.
 
-No Docker os serviços gravam logs em JSON no padrão Elastic Common Schema, com `traceId` e `spanId` em cada linha, prontos para um coletor de logs. Rodando pela IDE, continuam no formato de texto, com o trace ID entre colchetes.
+No Docker o order-service e o processing-service gravam logs em JSON no padrão Elastic Common Schema, com `traceId` e `spanId` em cada linha, prontos para um coletor de logs. O print-service continua em texto, para os recibos ficarem legíveis, assim como todos os serviços rodando pela IDE; lá o trace ID aparece entre colchetes.
 
 ## Testes
 
@@ -195,9 +198,14 @@ No Docker os serviços gravam logs em JSON no padrão Elastic Common Schema, com
 ./mvnw verify
 ```
 
-Os testes unitários cobrem as regras de negócio, o tratamento de erros do publisher do Kafka, o ciclo de vida do pedido, o armazenamento idempotente e o formato do recibo. Os testes com MockMvc cobrem cada API REST, incluindo as respostas de erro. Nenhum deles precisa do Kafka ou do MongoDB rodando.
+- **Testes unitários** cobrem as regras de negócio, as chaves de idempotência (inclusive requisições simultâneas), o tratamento de erros e o circuit breaker do publisher do Kafka, as novas tentativas e os dead letter topics dos consumers, o ciclo de vida do pedido e o formato do recibo.
+- **Testes com MockMvc** cobrem cada API REST, incluindo as respostas de erro e o rate limit.
+- **Testes de integração** sobem cada serviço com um Kafka de verdade, e o MongoDB no caso do processing-service, usando [Testcontainers](https://testcontainers.com/): um pedido e sua nova tentativa chegam ao tópico uma vez só; os pedidos são gravados uma vez e atualizados; registros inválidos vão para o dead letter topic; os recibos são impressos. Outro teste sobe o order-service sem o Kafka e confere que ele responde `503` em segundos, abre o circuito e se declara não pronto. Eles precisam do Docker e são pulados sem ele.
+- **Testes de contrato** conferem que o producer escreve, e os dois consumers leem, o mesmo evento de exemplo em [contracts/](contracts).
 
-No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada push ou pull request que o altera.
+O `verify` também gera um relatório de cobertura em `target/site/jacoco/index.html` de cada serviço. A cobertura é de cerca de 95% das linhas e 90% dos branches.
+
+No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada pull request, e a cada push na `main` ou na `develop`, que altere o código do serviço, o `pom.xml` pai ou os contratos. Ele falha com menos de 85% das linhas ou 70% dos branches cobertos e mostra a cobertura no resumo da execução. Um workflow `docker` valida o Compose e a configuração de monitoramento e constrói as imagens.
 
 ## Checklist do exercício
 
@@ -215,5 +223,5 @@ No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/
 ## Documentação (em inglês)
 
 - [Arquitetura](docs/architecture.md): como os serviços se comunicam, o contrato do evento, o tratamento de erros e as decisões de design
-- [Diagramas do sistema](docs/diagrams/)
+- Diagramas do sistema: [visão geral](docs/diagrams/system-overview.md), [criação do pedido](docs/diagrams/create-order-flow.md), [consulta e atualização de status](docs/diagrams/query-and-status-flow.md), [deploy](docs/diagrams/deployment.md), [health e readiness](docs/diagrams/health-and-readiness.md)
 - [order-service](order-service/docs/README.md), [processing-service](processing-service/docs/README.md), [print-service](print-service/docs/README.md)

@@ -3,6 +3,7 @@ package com.ordermanagement.print.health;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.DescribeClusterOptions;
 import org.apache.kafka.clients.admin.DescribeClusterResult;
+import org.apache.kafka.common.KafkaException;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.kafka.core.KafkaAdmin;
@@ -28,7 +29,13 @@ public class KafkaHealthIndicator implements HealthIndicator {
 
     @Override
     public Health health() {
-        AdminClient adminClient = AdminClient.create(kafkaAdmin.getConfigurationProperties());
+        AdminClient adminClient;
+        try {
+            adminClient = AdminClient.create(kafkaAdmin.getConfigurationProperties());
+        } catch (KafkaException e) {
+            // The host name does not resolve, e.g. because the Kafka container is stopped
+            return Health.down(e).build();
+        }
         try {
             DescribeClusterResult cluster = adminClient.describeCluster(
                     new DescribeClusterOptions().timeoutMs((int) TIMEOUT.toMillis()));

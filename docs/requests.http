@@ -31,6 +31,19 @@ Idempotency-Key: 7f3c9a2e-5b1d-4e8a-9c60-2d4f8a1b3c5e
   ]
 }
 
+### 1c. Same key as 1b with a different order -> 422 (send 1b first)
+POST {{orderService}}/orders
+Content-Type: application/json
+Idempotency-Key: 7f3c9a2e-5b1d-4e8a-9c60-2d4f8a1b3c5e
+
+{
+  "customerName": "Ana Souza",
+  "customerEmail": "ana@example.com",
+  "items": [
+    { "productId": "SKU-2", "productName": "Mouse", "quantity": 1, "unitPrice": 79.90 }
+  ]
+}
+
 ### 2. Invalid fields -> 400 with one error per field
 POST {{orderService}}/orders
 Content-Type: application/json
@@ -93,6 +106,18 @@ Content-Type: application/json
 ### 10. Unknown order -> 404
 GET {{processingService}}/orders/does-not-exist
 
+### 11. Unknown status -> 400 listing the accepted values
+PATCH {{processingService}}/orders/{{orderId}}/status
+Content-Type: application/json
+
+{ "status": "LOST" }
+
+### OpenAPI specs (Swagger UI is at /swagger-ui.html)
+GET {{orderService}}/v3/api-docs
+
+###
+GET {{processingService}}/v3/api-docs
+
 ### Actuator: health of each service
 GET {{orderService}}/actuator/health
 
@@ -102,6 +127,18 @@ GET {{processingService}}/actuator/health
 ###
 GET {{printService}}/actuator/health
 
+### Actuator: readiness, used by the Docker health checks
+GET {{orderService}}/actuator/health/readiness
+
+###
+GET {{processingService}}/actuator/health/readiness
+
+###
+GET {{printService}}/actuator/health/readiness
+
+### Actuator: liveness
+GET {{orderService}}/actuator/health/liveness
+
 ### Actuator: info
 GET {{processingService}}/actuator/info
 
@@ -109,7 +146,16 @@ GET {{processingService}}/actuator/info
 GET {{orderService}}/actuator/metrics/orders.published
 
 ###
+GET {{orderService}}/actuator/metrics/orders.publish.failures
+
+###
 GET {{processingService}}/actuator/metrics/orders.stored
 
 ###
+GET {{processingService}}/actuator/metrics/orders.duplicates
+
+###
 GET {{printService}}/actuator/metrics/orders.printed
+
+### Actuator: all metrics in Prometheus format
+GET {{orderService}}/actuator/prometheus

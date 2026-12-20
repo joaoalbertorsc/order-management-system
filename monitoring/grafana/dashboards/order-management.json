@@ -184,7 +184,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(orders_publish_failures_total[1h]))",
+          "expr": "sum(increase(orders_publish_failures_total[1h])) + (sum(increase(resilience4j_circuitbreaker_not_permitted_calls_total{name=\"kafka-publisher\"}[1h])) or vector(0))",
           "legendFormat": "failures"
         }
       ],

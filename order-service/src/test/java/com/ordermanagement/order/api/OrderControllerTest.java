@@ -162,6 +162,23 @@ class OrderControllerTest {
         verifyNoInteractions(orderService);
     }
 
+    @Test
+    void returns400ForANameMadeOfUnicodeSpaces() throws Exception {
+        mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_ORDER.replace("Ana Souza", "\u3000\u3000")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.customerName").exists());
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void returns400ForATooLongIdempotencyKey() throws Exception {
+        mockMvc.perform(post("/orders").header("Idempotency-Key", "k".repeat(256))
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(orderService);
+    }
+
     /** Resilience4j's auto-configuration is not part of the web slice. */
     @TestConfiguration
     static class RateLimiting {

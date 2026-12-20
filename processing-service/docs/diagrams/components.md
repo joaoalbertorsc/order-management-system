@@ -47,7 +47,7 @@ flowchart LR
     orderService -- "changeStatus" --> order
     order --> status
     controller -. "exceptions" .-> handler
-    handler -- "400 / 404 / 409 / 500" --> client
+    handler -- "400 / 404 / 409 / 503 / 500" --> client
 
     repo --> mongo
 ```
@@ -60,3 +60,4 @@ flowchart LR
 | `Order` | Holds the data and refuses status changes the lifecycle doesn't allow |
 | `OrderRepository` | MongoDB access (Spring Data) |
 | `DefaultErrorHandler` | Retries transient failures with exponential backoff and sends what still fails, or can never succeed, to the dead letter topic |
+| `GlobalExceptionHandler` | Turns exceptions into Problem Details responses, including `503` when MongoDB is unavailable |

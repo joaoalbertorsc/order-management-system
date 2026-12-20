@@ -7,6 +7,7 @@ on:
     paths:
       - 'order-service/**'
       - '!order-service/**/*.md'
+      - 'contracts/**'
       - 'pom.xml'
       - '.mvn/**'
       - '.github/workflows/order-service.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'order-service/**'
       - '!order-service/**/*.md'
+      - 'contracts/**'
       - 'pom.xml'
       - '.mvn/**'
       - '.github/workflows/order-service.yml'
@@ -36,6 +38,14 @@ jobs:
 
       - name: Test
         run: ./mvnw -B -pl order-service -am verify
+
+      - name: Coverage summary
+        if: always() && hashFiles('order-service/target/site/jacoco/jacoco.csv') != ''
+        run: |
+          awk -F, 'NR > 1 { bm += $6; bc += $7; lm += $8; lc += $9 }
+            END { print "| Coverage | |\n|---|---|"
+                  printf "| Lines | %.1f%% |\n| Branches | %.1f%% |\n", 100 * lc / (lc + lm), 100 * bc / (bc + bm) }' \
+            order-service/target/site/jacoco/jacoco.csv >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test reports on failure
         if: failure()
