@@ -40,7 +40,17 @@ public class KafkaProducerConfig {
     @Bean
     public KafkaTemplate<String, OrderCreatedEvent> orderKafkaTemplate(
             ProducerFactory<String, OrderCreatedEvent> orderProducerFactory) {
-        KafkaTemplate<String, OrderCreatedEvent> template = new KafkaTemplate<>(orderProducerFactory);
+        KafkaTemplate<String, OrderCreatedEvent> template = new KafkaTemplate<>(orderProducerFactory) {
+
+            /**
+             * Only used to name Kafka in the traces. The default asks the broker before the first send, one order
+             * at a time and outside the send timeouts, so orders would hang for minutes while Kafka is down.
+             */
+            @Override
+            protected String clusterId() {
+                return null;
+            }
+        };
         // Adds the trace headers to each record, so the consumers continue the request's trace
         template.setObservationEnabled(true);
         return template;

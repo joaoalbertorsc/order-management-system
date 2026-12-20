@@ -1,0 +1,11 @@
+{
+  "orderId": "3ef482fc-d104-4710-9c34-6a8b440ac13f",
+  "customerName": "Ana Souza",
+  "customerEmail": "ana@example.com",
+  "items": [
+    { "productId": "SKU-1", "productName": "Mechanical keyboard", "quantity": 2, "unitPrice": 150.00 },
+    { "productId": "SKU-2", "productName": "Mouse", "quantity": 1, "unitPrice": 79.90 }
+  ],
+  "totalAmount": 379.90,
+  "createdAt": "2026-10-21T17:51:43.946Z"
+}
