@@ -1,6 +1,10 @@
 # processing-service
 
-Consumes every order published on the Kafka topic `pedidos` and stores it in MongoDB. It owns the order data, so it also serves the read side of the system: listing orders, showing one order and changing its status.
+**Context.** Accepted orders exist only as Kafka messages, which may arrive twice, arrive broken, or arrive while MongoDB is down. Someone has to turn them into data that can be queried and updated.
+
+**Action.** This service consumes every order on the topic `pedidos` and stores it in MongoDB, ignoring duplicates, retrying failures and setting aside what it cannot process. It owns the order data, so it also serves the read side of the system: listing orders, showing one order and changing its status.
+
+**Result.** Each order is stored once, a short MongoDB outage loses nothing, records that cannot be processed stay available in a dead letter topic, and an order's status can only follow its lifecycle.
 
 - **Port:** 8082
 - **Consumes:** `pedidos`, consumer group `processing-service`

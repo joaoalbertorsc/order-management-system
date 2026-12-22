@@ -2,7 +2,16 @@
 
 **English** | [Português (Brasil)](README.pt-BR.md)
 
-Event-driven order management built with Spring Boot microservices.
+Event-driven order management built with Spring Boot microservices, Kafka and MongoDB.
+
+## Context
+
+When one application receives an order, stores it and notifies everyone who needs it, a failure in any step can lose the order or block the customer, and every new step changes the same code.
+
+This project started as a microservices course exercise: split that work into small services that communicate only through events, using Spring Boot, Kafka, MongoDB and Actuator. After the required scope was done, I extended it with what such a system needs outside a classroom: surviving failures, being observable and being tested against real infrastructure.
+
+## Action
+
 An order is accepted over REST and published to Kafka. Two independent services then consume it: one stores it in MongoDB, the other prints it to the console.
 
 ```mermaid
@@ -30,6 +39,47 @@ flowchart LR
 | [processing-service](processing-service/docs/README.md) | 8082 | Consumes `pedidos`, stores each order in MongoDB, lists orders and updates their status | [![processing-service](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/processing-service.yml/badge.svg?branch=main)](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/processing-service.yml) |
 | [print-service](print-service/docs/README.md) | 8083 | Consumes `pedidos` and prints each order to the console | [![print-service](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/print-service.yml/badge.svg?branch=main)](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/print-service.yml) |
 
+On top of that flow, each risk has its own answer:
+
+| Risk | What was done |
+|---|---|
+| Kafka goes down | Bounded timeouts and a circuit breaker: the client gets a clear `503` instead of waiting or a false success |
+| MongoDB goes down | The API answers `503` quickly; orders wait in Kafka and are retried with exponential backoff |
+| A message cannot be processed | It moves to a dead letter topic and the next orders go on |
+| The client repeats a request | An optional `Idempotency-Key` returns the original order instead of creating another |
+| Too many orders at once | A rate limiter answers `429` and says when to try again |
+| Something goes wrong and nobody knows where | Health and readiness probes, a Grafana dashboard, and one Zipkin trace per order across the three services |
+
+The reasons behind these choices are in the [design decisions](docs/architecture.md#design-decisions).
+
+## Result
+
+**Every required item of the exercise is delivered**, plus two of its three optional extras (Zipkin and full Docker setup; Eureka was left out):
+
+| Requirement | Where |
+|---|---|
+| `POST /orders` publishing to the `pedidos` topic | [order-service](order-service/docs/README.md) |
+| Consumer that stores orders in MongoDB | [processing-service](processing-service/docs/README.md) |
+| Second consumer that prints orders to the console | [print-service](print-service/docs/README.md) |
+| Actuator enabled in every service | [Observability](#observability-spring-boot-actuator) |
+| Custom exceptions (invalid order, Kafka failure, ...) | [Error handling](docs/architecture.md#error-handling) |
+| Order listing and status update | [processing-service API](processing-service/docs/README.md#rest-api) |
+| SOLID, modular code | [Design decisions](docs/architecture.md#design-decisions) |
+| Extra: full Docker setup | [docker-compose.yml](docker-compose.yml) |
+| Extra: distributed tracing with Zipkin | [Tracing and logs](#tracing-and-logs) |
+
+**The failure handling was checked by causing the failures** in the Docker environment:
+
+| Situation | What happened |
+|---|---|
+| Kafka stopped | Orders refused with `503`; once the circuit opened, in about 10 ms each. Orders were accepted again after Kafka returned |
+| MongoDB stopped for about 90 s | Queries answered `503` in about 3 s; the waiting order was stored after MongoDB returned, none lost |
+| Malformed message on the topic | Moved unchanged to both dead letter topics; the next order was processed normally |
+| Same order sent 3 times with one key, once after a restart | One order stored |
+| Burst of 300 orders | 99 accepted, 201 answered `429`; back to normal within 2 s |
+
+**The quality is measured on every change:** 87 tests, including integration tests with real Kafka and MongoDB, cover about 95% of lines and 90% of branches, and CI fails if coverage drops below its minimum.
+
 ## Tech stack
 
 - Java 21, Spring Boot 3.5
@@ -43,7 +93,7 @@ flowchart LR
 - Apache Kafka 3.9 in KRaft mode (no ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose for the whole environment
 - JUnit 5, Mockito, AssertJ, MockMvc and Testcontainers (real Kafka and MongoDB) for tests, JaCoCo for coverage
-- GitHub Actions, with one CI workflow per service
+- GitHub Actions, with one CI workflow per service and one for Docker
 
 ## Project structure
 
@@ -201,22 +251,9 @@ In Docker the order-service and processing-service log JSON in the Elastic Commo
 - **Integration tests** start each service against a real Kafka, and MongoDB for the processing-service, with [Testcontainers](https://testcontainers.com/): an order and its retry reach the topic once; orders are stored once and updated; bad records go to the dead letter topic; receipts are printed. Another test starts the order-service without Kafka and checks it answers `503` within seconds, opens the circuit and reports not ready. They need Docker and are skipped without it.
 - **Contract tests** check that the producer writes, and both consumers read, the same sample event in [contracts/](contracts).
 
-`verify` also writes a coverage report to each service's `target/site/jacoco/index.html`. Coverage is about 95% of lines and 90% of branches.
+`verify` also writes a coverage report to each service's `target/site/jacoco/index.html`.
 
 On GitHub, each service has its own workflow in [.github/workflows](.github/workflows). It runs that service's tests on every pull request, and every push to `main` or `develop`, that changes the service's code, the parent `pom.xml` or the contracts. It fails below 85% of lines or 70% of branches covered, and shows the coverage in the run summary. A `docker` workflow validates the Compose file and the monitoring config and builds the images.
-
-## Exercise checklist
-
-| Requirement | Where |
-|---|---|
-| `POST /orders` publishing to the `pedidos` topic | [order-service](order-service/docs/README.md) |
-| Consumer that stores orders in MongoDB | [processing-service](processing-service/docs/README.md) |
-| Second consumer that prints orders to the console | [print-service](print-service/docs/README.md) |
-| Actuator enabled in every service | [Observability](#observability-spring-boot-actuator) |
-| Custom exceptions (invalid order, Kafka failure, ...) | [Error handling](docs/architecture.md#error-handling) |
-| Order listing and status update | [processing-service API](processing-service/docs/README.md#rest-api) |
-| SOLID, modular code | [Design decisions](docs/architecture.md#design-decisions) |
-| Extra: full Docker setup | [docker-compose.yml](docker-compose.yml) |
 
 ## Documentation
 

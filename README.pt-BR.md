@@ -2,10 +2,19 @@
 
 [English](README.md) | **Português (Brasil)**
 
-Sistema de gerenciamento de pedidos orientado a eventos, construído com microsserviços Spring Boot.
-O pedido é recebido via REST e publicado no Kafka. Em seguida, dois serviços independentes consomem esse pedido: um salva no MongoDB e o outro exibe no console.
+Sistema de gerenciamento de pedidos orientado a eventos, construído com microsserviços Spring Boot, Kafka e MongoDB.
 
 > A documentação detalhada (arquitetura, diagramas e a documentação de cada serviço) está em inglês. Este README é a versão em português do ponto de entrada do projeto.
+
+## Contexto
+
+Quando uma única aplicação recebe o pedido, salva e avisa todos os que precisam dele, uma falha em qualquer etapa pode perder o pedido ou travar o cliente, e cada etapa nova mexe no mesmo código.
+
+Este projeto nasceu de um exercício de um curso de microsserviços: dividir esse trabalho em serviços pequenos, que se comunicam só por eventos, usando Spring Boot, Kafka, MongoDB e Actuator. Com o escopo obrigatório pronto, fui além e acrescentei o que um sistema assim precisa fora da sala de aula: resistir a falhas, ser observável e ser testado com infraestrutura real.
+
+## Ação
+
+O pedido é recebido via REST e publicado no Kafka. Em seguida, dois serviços independentes consomem esse pedido: um salva no MongoDB e o outro exibe no console.
 
 ```mermaid
 flowchart LR
@@ -32,6 +41,47 @@ flowchart LR
 | [processing-service](processing-service/docs/README.md) | 8082 | Consome o `pedidos`, salva cada pedido no MongoDB, lista os pedidos e atualiza o status | [![processing-service](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/processing-service.yml/badge.svg?branch=main)](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/processing-service.yml) |
 | [print-service](print-service/docs/README.md) | 8083 | Consome o `pedidos` e exibe cada pedido no console | [![print-service](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/print-service.yml/badge.svg?branch=main)](https://github.com/joaoalbertorsc/order-management-system/actions/workflows/print-service.yml) |
 
+Além desse fluxo, cada risco tem a sua resposta:
+
+| Risco | O que foi feito |
+|---|---|
+| O Kafka cai | Timeouts limitados e circuit breaker: o cliente recebe um `503` claro, em vez de ficar esperando ou de receber um falso sucesso |
+| O MongoDB cai | A API responde `503` rapidamente; os pedidos esperam no Kafka e são reprocessados com backoff exponencial |
+| Uma mensagem não pode ser processada | Ela vai para um dead letter topic e os próximos pedidos seguem |
+| O cliente repete uma requisição | Um `Idempotency-Key` opcional devolve o pedido original em vez de criar outro |
+| Chegam pedidos demais ao mesmo tempo | Um rate limiter responde `429` e diz quando tentar de novo |
+| Algo dá errado e ninguém sabe onde | Probes de health e readiness, um dashboard no Grafana e um trace no Zipkin por pedido, passando pelos três serviços |
+
+Os motivos dessas escolhas estão nas [decisões de design](docs/architecture.md#design-decisions) (em inglês).
+
+## Resultado
+
+**Todos os itens obrigatórios do exercício foram entregues**, além de dois dos três opcionais (Zipkin e dockerização completa; o Eureka ficou de fora):
+
+| Requisito | Onde |
+|---|---|
+| `POST /orders` publicando no tópico `pedidos` | [order-service](order-service/docs/README.md) |
+| Consumer que salva os pedidos no MongoDB | [processing-service](processing-service/docs/README.md) |
+| Segundo consumer que exibe os pedidos no console | [print-service](print-service/docs/README.md) |
+| Actuator ativo em todos os serviços | [Observabilidade](#observabilidade-spring-boot-actuator) |
+| Exceções customizadas (pedido inválido, falha no Kafka, ...) | [Error handling](docs/architecture.md#error-handling) |
+| Listagem de pedidos e atualização de status | [API do processing-service](processing-service/docs/README.md#rest-api) |
+| SOLID e código modular | [Design decisions](docs/architecture.md#design-decisions) |
+| Extra: dockerização completa | [docker-compose.yml](docker-compose.yml) |
+| Extra: tracing distribuído com Zipkin | [Tracing e logs](#tracing-e-logs) |
+
+**O tratamento de falhas foi conferido provocando as falhas** no ambiente Docker:
+
+| Situação | O que aconteceu |
+|---|---|
+| Kafka parado | Pedidos recusados com `503`; com o circuito aberto, em cerca de 10 ms cada. Voltaram a ser aceitos depois que o Kafka retornou |
+| MongoDB parado por cerca de 90 s | Consultas responderam `503` em cerca de 3 s; o pedido em espera foi salvo depois que o MongoDB voltou, sem perda |
+| Mensagem malformada no tópico | Foi movida sem alteração para os dois dead letter topics; o pedido seguinte foi processado normalmente |
+| Mesmo pedido enviado 3 vezes com a mesma chave, uma delas após um reinício | Um único pedido salvo |
+| Rajada de 300 pedidos | 99 aceitos e 201 respondidos com `429`; tudo normal de novo em até 2 s |
+
+**A qualidade é medida a cada mudança:** 87 testes, incluindo testes de integração com Kafka e MongoDB reais, cobrem cerca de 95% das linhas e 90% dos branches, e o CI falha se a cobertura cair abaixo do mínimo.
+
 ## Tecnologias
 
 - Java 21, Spring Boot 3.5
@@ -45,7 +95,7 @@ flowchart LR
 - Apache Kafka 3.9 em modo KRaft (sem ZooKeeper), MongoDB 7, Kafka UI
 - Docker Compose para subir o ambiente completo
 - JUnit 5, Mockito, AssertJ, MockMvc e Testcontainers (Kafka e MongoDB reais) nos testes, JaCoCo para a cobertura
-- GitHub Actions, com um workflow de CI por serviço
+- GitHub Actions, com um workflow de CI por serviço e um para o Docker
 
 ## Estrutura do projeto
 
@@ -203,22 +253,9 @@ No Docker o order-service e o processing-service gravam logs em JSON no padrão 
 - **Testes de integração** sobem cada serviço com um Kafka de verdade, e o MongoDB no caso do processing-service, usando [Testcontainers](https://testcontainers.com/): um pedido e sua nova tentativa chegam ao tópico uma vez só; os pedidos são gravados uma vez e atualizados; registros inválidos vão para o dead letter topic; os recibos são impressos. Outro teste sobe o order-service sem o Kafka e confere que ele responde `503` em segundos, abre o circuito e se declara não pronto. Eles precisam do Docker e são pulados sem ele.
 - **Testes de contrato** conferem que o producer escreve, e os dois consumers leem, o mesmo evento de exemplo em [contracts/](contracts).
 
-O `verify` também gera um relatório de cobertura em `target/site/jacoco/index.html` de cada serviço. A cobertura é de cerca de 95% das linhas e 90% dos branches.
+O `verify` também gera um relatório de cobertura em `target/site/jacoco/index.html` de cada serviço.
 
 No GitHub, cada serviço tem o próprio workflow em [.github/workflows](.github/workflows), que roda os testes daquele serviço a cada pull request, e a cada push na `main` ou na `develop`, que altere o código do serviço, o `pom.xml` pai ou os contratos. Ele falha com menos de 85% das linhas ou 70% dos branches cobertos e mostra a cobertura no resumo da execução. Um workflow `docker` valida o Compose e a configuração de monitoramento e constrói as imagens.
-
-## Checklist do exercício
-
-| Requisito | Onde |
-|---|---|
-| `POST /orders` publicando no tópico `pedidos` | [order-service](order-service/docs/README.md) |
-| Consumer que salva os pedidos no MongoDB | [processing-service](processing-service/docs/README.md) |
-| Segundo consumer que exibe os pedidos no console | [print-service](print-service/docs/README.md) |
-| Actuator ativo em todos os serviços | [Observabilidade](#observabilidade-spring-boot-actuator) |
-| Exceções customizadas (pedido inválido, falha no Kafka, ...) | [Error handling](docs/architecture.md#error-handling) |
-| Listagem de pedidos e atualização de status | [API do processing-service](processing-service/docs/README.md#rest-api) |
-| SOLID e código modular | [Design decisions](docs/architecture.md#design-decisions) |
-| Extra: dockerização completa | [docker-compose.yml](docker-compose.yml) |
 
 ## Documentação (em inglês)
 
