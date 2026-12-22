@@ -1,6 +1,10 @@
 # order-service
 
-Entry point for new orders. It validates each order, gives it an id and publishes it to the Kafka topic `pedidos`. It stores nothing itself; the [processing-service](../../processing-service/docs/README.md) stores the orders.
+**Context.** Clients need a fast answer about their order, without depending on the services that store or print it, and without orders disappearing when Kafka fails.
+
+**Action.** This service is the entry point for new orders. It validates each order, gives it an id, publishes it to the Kafka topic `pedidos` and waits for Kafka to confirm. A rate limit, idempotency keys and a circuit breaker protect that path. It stores nothing itself; the [processing-service](../../processing-service/docs/README.md) stores the orders.
+
+**Result.** A `202` means the order is safely in Kafka. Anything else is a clear error the client can act on, and a request repeated with the same key does not create a second order.
 
 - **Port:** 8081
 - **Publishes to:** `pedidos` (creates the topic on startup if missing)

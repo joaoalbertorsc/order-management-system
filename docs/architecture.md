@@ -2,7 +2,11 @@
 
 ## Overview
 
-The system is made of three Spring Boot microservices. They never call each other over HTTP: they talk only through one Kafka topic, `pedidos` (the topic name required by the exercise).
+**Context.** Receiving, storing and printing an order have different needs and fail in different ways. Done in one application, or through direct calls, a failure in one would stop the others.
+
+**Action.** The system is made of three Spring Boot microservices. They never call each other over HTTP: they talk only through one Kafka topic, `pedidos` (the topic name required by the exercise).
+
+**Result.** Each service can fail, restart or change without stopping the others: orders are accepted while MongoDB is down, and orders can be queried while Kafka is down. The price is that a new order takes a moment to show up in queries, and [error handling](#error-handling) needs more care. The [design decisions](#design-decisions) explain each trade-off.
 
 | Service | Talks to | Role |
 |---|---|---|
