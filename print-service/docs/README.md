@@ -1,6 +1,10 @@
 # print-service
 
-The second consumer of the `pedidos` topic. It prints every order it receives to the console as a receipt. It stores nothing and exposes no business API, only the Actuator endpoints.
+**Context.** A second part of the business needs every order too, for a different purpose, without the order-service or the processing-service knowing about it.
+
+**Action.** This service is the second consumer of the `pedidos` topic, in its own consumer group. It prints every order it receives to the console as a receipt. It stores nothing and exposes no business API, only the Actuator endpoints.
+
+**Result.** Every order is printed independently of whether it was stored, which shows that a new consumer can be added without changing the other services.
 
 - **Port:** 8083 (Actuator only)
 - **Consumes:** `pedidos`, consumer group `print-service`
